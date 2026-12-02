@@ -343,6 +343,19 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
             label={form.file_requirement === 'optional' ? `${form.file_label} (Optional)` : form.file_label}
             error={err('file')}
           >
+            {IS_IPHONE && (
+              <div className="swipe-note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 12h3.586a1 1 0 0 1 .707 1.707l-6.586 6.586a1 1 0 0 1 -1.414 0l-6.586 -6.586a1 1 0 0 1 .707 -1.707h3.586v-3h6v3z" />
+                  <path d="M15 3h-6" />
+                  <path d="M15 6h-6" />
+                </svg>
+                <p>
+                  If choosing from your photo library, <strong>swipe down</strong> to close the window after the file is
+                  ready to upload.
+                </p>
+              </div>
+            )}
             <label className={draft.file ? 'filepick has-file' : 'filepick'}>
               <input
                 ref={fileInput}
@@ -370,7 +383,6 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
             {form.max_duration_seconds && form.accepted_kinds.some((k) => k === 'video' || k === 'audio') && (
               <p className="muted">Video and audio up to {formatDuration(form.max_duration_seconds)} long</p>
             )}
-            {IS_IPHONE && <p className="muted">After choosing your file, swipe down to close the photo picker.</p>}
           </Field>
         )}
 
