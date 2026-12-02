@@ -15,11 +15,10 @@ import {
 let nextKey = 1
 const newParticipant = () => ({ key: nextKey++, name: '', email: '' })
 
-// The iOS photo picker only shows checkmarks and an Add button in multi-select
-// mode; in single-select mode the only way to confirm is to swipe it closed.
-// iPadOS reports itself as a Mac, so touch support tells them apart.
-const IS_IOS =
-  /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+// On iPhone the single-select photo picker has no confirm button: people swipe
+// it closed. (Multi-select adds one but hides iOS's progress circle while a
+// video loads, so the picker looks frozen.)
+const IS_IPHONE = /iPhone|iPod/.test(navigator.userAgent)
 
 export default function PublicForm() {
   const { slug = '' } = useParams()
@@ -350,7 +349,6 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
                 id="file"
                 type="file"
                 accept={acceptAttr(form.accepted_kinds)}
-                multiple={IS_IOS}
                 aria-invalid={!!err('file')}
                 onChange={(e) => onFile(e.target.files)}
               />
@@ -372,6 +370,7 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
             {form.max_duration_seconds && form.accepted_kinds.some((k) => k === 'video' || k === 'audio') && (
               <p className="muted">Video and audio up to {formatDuration(form.max_duration_seconds)} long</p>
             )}
+            {IS_IPHONE && <p className="muted">After choosing your file, swipe down to close the photo picker.</p>}
           </Field>
         )}
 
