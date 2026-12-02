@@ -15,6 +15,12 @@ import {
 let nextKey = 1
 const newParticipant = () => ({ key: nextKey++, name: '', email: '' })
 
+// The iOS photo picker only shows checkmarks and an Add button in multi-select
+// mode; in single-select mode the only way to confirm is to swipe it closed.
+// iPadOS reports itself as a Mac, so touch support tells them apart.
+const IS_IOS =
+  /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
 export default function PublicForm() {
   const { slug = '' } = useParams()
   const [form, setForm] = useState<Form | null | undefined>(undefined) // null = not found
@@ -108,10 +114,13 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
 
   // The file is checked as soon as it's picked (not only on submit), so nobody
   // fills in everything else before learning their video is too long.
-  async function onFile(file: File | undefined) {
+  async function onFile(files: FileList | null) {
+    const file = files?.[0]
     let info: Draft['file'] = null
     let problem: string | null = null
-    if (file) {
+    if (files && files.length > 1) {
+      problem = 'Choose only one file.'
+    } else if (file) {
       const kind = kindOf(file)
       if (!kind) {
         problem = 'This kind of file isn’t accepted.'
@@ -341,8 +350,9 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
                 id="file"
                 type="file"
                 accept={acceptAttr(form.accepted_kinds)}
+                multiple={IS_IOS}
                 aria-invalid={!!err('file')}
-                onChange={(e) => onFile(e.target.files?.[0])}
+                onChange={(e) => onFile(e.target.files)}
               />
               {checkingFile ? (
                 <span className="muted">Checking File…</span>

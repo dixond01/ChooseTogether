@@ -77,7 +77,7 @@ erDiagram
         text description_label "default Description"
         text participant_label "default Participant"
         text participants_label "default Participants"
-        text file_label "default File"
+        text file_label "default Choose One File"
         file_requirement file_requirement "required | optional | none"
         media_kind_array accepted_kinds "at least one"
         bool show_enabled "Show settings on/off"
