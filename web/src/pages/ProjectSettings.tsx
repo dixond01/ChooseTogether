@@ -77,7 +77,7 @@ const LABEL_NAMES: Record<(typeof LABEL_KEYS)[number], string> = {
   descriptionLabel: 'Description',
   participantLabel: 'One Participant',
   participantsLabel: 'Several Participants',
-  fileLabel: 'File',
+  fileLabel: 'Choose One File',
 }
 
 function toForm(p: Project): Form {
