@@ -351,7 +351,8 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
                   <path d="M15 6h-6" />
                 </svg>
                 <p>
-                  After choosing your file, <strong>swipe down</strong> to close the photo picker.
+                  If choosing from your photo library, <strong>swipe down</strong> to close the window after the file is
+                  ready to upload.
                 </p>
               </div>
             )}
