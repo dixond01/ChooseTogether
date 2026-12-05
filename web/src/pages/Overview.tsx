@@ -237,7 +237,7 @@ export default function Overview() {
           <h2 className="ov-h2">Decisions</h2>
           <div className="ov-decisions">
             {(['selected', 'waitlisted', 'not_selected'] as const).map((st) => (
-              <Link key={st} className="ov-decision" to={`${base}/results`}>
+              <Link key={st} className="ov-decision" to={`${base}/results?tab=${st}`}>
                 <span className={`dot vote-dot-${st}`} />
                 <span className="ov-decision-label">{STATUS_LABELS[st]}</span>
                 <span className="ov-decision-count">{data.counts[st]}</span>
