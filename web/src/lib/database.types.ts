@@ -23,7 +23,65 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "email_templates": {
+            "assignments": {
+                  Row: {
+                    "assigned_at": string,"assigned_by": string | null,"id": string,"member_id": string,"submission_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assigned_at"?: string,"assigned_by"?: string | null,"id"?: string,"member_id": string,"submission_id": string
+                  }
+                  Update: {
+                    "assigned_at"?: string,"assigned_by"?: string | null,"id"?: string,"member_id"?: string,"submission_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assignments_assigned_by_fkey"
+      columns: ["assigned_by"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assignments_member_id_fkey"
+      columns: ["member_id"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assignments_submission_id_fkey"
+      columns: ["submission_id"]
+isOneToOne: false
+      referencedRelation: "submissions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"decision_log": {
+                  Row: {
+                    "changed_by": string | null,"created_at": string,"from_status": Database["public"]['Enums']["submission_status"],"id": string,"reason": string | null,"submission_id": string,"to_status": Database["public"]['Enums']["submission_status"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "changed_by"?: string | null,"created_at"?: string,"from_status": Database["public"]['Enums']["submission_status"],"id"?: string,"reason"?: string | null,"submission_id": string,"to_status": Database["public"]['Enums']["submission_status"]
+                  }
+                  Update: {
+                    "changed_by"?: string | null,"created_at"?: string,"from_status"?: Database["public"]['Enums']["submission_status"],"id"?: string,"reason"?: string | null,"submission_id"?: string,"to_status"?: Database["public"]['Enums']["submission_status"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "decision_log_changed_by_fkey"
+      columns: ["changed_by"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "decision_log_submission_id_fkey"
+      columns: ["submission_id"]
+isOneToOne: false
+      referencedRelation: "submissions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"email_templates": {
                   Row: {
                     "body": string,"id": string,"project_id": string,"status": Database["public"]['Enums']["submission_status"],"subject": string,"updated_at": string
                   }
@@ -243,6 +301,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"submission_tags": {
+                  Row: {
+                    "created_at": string,"discarded_at": string | null,"member_id": string,"submission_id": string,"tag_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"discarded_at"?: string | null,"member_id": string,"submission_id": string,"tag_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"discarded_at"?: string | null,"member_id"?: string,"submission_id"?: string,"tag_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "submission_tags_member_id_fkey"
+      columns: ["member_id"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "submission_tags_submission_id_fkey"
+      columns: ["submission_id"]
+isOneToOne: false
+      referencedRelation: "submissions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "submission_tags_tag_id_fkey"
+      columns: ["tag_id"]
+isOneToOne: false
+      referencedRelation: "tags"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"submissions": {
                   Row: {
                     "act_title": string,"agreed_at": string,"description": string,"id": string,"last_emailed_status": Database["public"]['Enums']["submission_status"] | null,"project_id": string,"status": Database["public"]['Enums']["submission_status"],"submitted_at": string
@@ -283,6 +373,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"votes": {
+                  Row: {
+                    "assignment_id": string,"choice": Database["public"]['Enums']["vote_choice"],"discarded_at": string | null,"id": string,"notes": string | null,"score": number | null,"updated_at": string,"voted_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assignment_id": string,"choice": Database["public"]['Enums']["vote_choice"],"discarded_at"?: string | null,"id"?: string,"notes"?: string | null,"score"?: number | null,"updated_at"?: string,"voted_at"?: string
+                  }
+                  Update: {
+                    "assignment_id"?: string,"choice"?: Database["public"]['Enums']["vote_choice"],"discarded_at"?: string | null,"id"?: string,"notes"?: string | null,"score"?: number | null,"updated_at"?: string,"voted_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "votes_assignment_id_fkey"
+      columns: ["assignment_id"]
+isOneToOne: true
+      referencedRelation: "assignments"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -292,8 +402,24 @@ isOneToOne: false
             "add_default_email_templates":
 { Args: { "p_project_id": string }; Returns: undefined
                            },
+"assign_submissions":
+{ Args: { "p_project_id": string }; Returns: {
+              "assigned_count": number,"short_count": number
+            }[]
+                           },
+"can_see_votes":
+{ Args: { "p_submission_id": string }; Returns: boolean
+                           },
+"claim_job":
+{ Args: { "p_job_id": string,"p_lease_seconds"?: number }; Returns: {
+              "attempts": number,"job_id": string,"kind": Database["public"]['Enums']["media_kind"],"media_file_id": string,"mode": Database["public"]['Enums']["job_mode"],"needs_conversion": boolean,"original_deleted": boolean,"original_key": string,"original_mime": string,"original_size_bytes": number
+            }[]
+                           },
 "claim_memberships":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"complete_upload":
+{ Args: { "p_job_id": string }; Returns: Database["public"]['Enums']["job_status"]
                            },
 "create_project":
 { Args: { "p_name": string,"p_slug": string,"p_submissions_close_at": string }; Returns: {
@@ -357,6 +483,9 @@ isOneToOne: false
 "dismiss_project_request":
 { Args: { "p_request_id": string }; Returns: undefined
                            },
+"finish_job":
+{ Args: { "p_converted_key"?: string,"p_duration_seconds"?: number,"p_error"?: string,"p_job_id": string,"p_ok": boolean }; Returns: boolean
+                           },
 "get_public_form":
 { Args: { "p_slug": string }; Returns: {
               "accepted_kinds": (Database["public"]['Enums']["media_kind"])[],"agreement_text": string,"description_label": string,"file_label": string,"file_requirement": Database["public"]['Enums']["file_requirement"],"is_open": boolean,"max_duration_seconds": number,"max_participants": number,"name": string,"organizer_email": string,"participant_label": string,"participants_label": string,"project_id": string,"submissions_close_at": string,"title_label": string
@@ -399,6 +528,12 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"invoke_job_sweep":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"is_final_status":
+{ Args: { "p_status": Database["public"]['Enums']["submission_status"] }; Returns: boolean
+                           },
 "is_manager":
 { Args: { "p_project_id": string }; Returns: boolean
                            },
@@ -408,15 +543,24 @@ isOneToOne: false
 "is_site_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"my_member_id":
+{ Args: { "p_project_id": string }; Returns: string
+                           },
 "my_role":
 { Args: { "p_project_id": string }; Returns: Database["public"]['Enums']["member_role"]
                            },
+"needs_conversion":
+{ Args: { "p_key": string,"p_kind": Database["public"]['Enums']["media_kind"],"p_mime": string }; Returns: boolean
+                           },
 "reorder_project_fields":
 { Args: { "p_ids": (string)[],"p_project_id": string }; Returns: undefined
+                           },
+"sweep_jobs":
+{ Args: { "p_limit"?: number,"p_max_attempts"?: number,"p_queued_grace"?: string }; Returns: string[]
                            }
           }
           Enums: {
-            "decision_rule": "any_disagreement_to_owner"|"majority","field_type": "short_text"|"long_text"|"number"|"choice"|"checkbox"|"date","file_requirement": "required"|"optional"|"none","job_mode": "standard"|"safe","job_status": "awaiting_upload"|"queued"|"running"|"done"|"failed","media_kind": "video"|"audio"|"image"|"text","member_role": "owner"|"co_manager"|"member","processing_status": "pending"|"ready"|"failed","request_status": "pending"|"approved"|"denied","retention_policy": "after_conversion"|"until_results_sent"|"forever","submission_status": "submitted"|"in_review"|"pending_decision"|"selected"|"waitlisted"|"not_selected"
+            "decision_rule": "any_disagreement_to_owner"|"majority","field_type": "short_text"|"long_text"|"number"|"choice"|"checkbox"|"date","file_requirement": "required"|"optional"|"none","job_mode": "standard"|"safe","job_status": "awaiting_upload"|"queued"|"running"|"done"|"failed","media_kind": "video"|"audio"|"image"|"text","member_role": "owner"|"co_manager"|"member","processing_status": "pending"|"ready"|"failed","request_status": "pending"|"approved"|"denied","retention_policy": "after_conversion"|"until_results_sent"|"forever","submission_status": "submitted"|"in_review"|"pending_decision"|"selected"|"waitlisted"|"not_selected","vote_choice": "selected"|"waitlisted"|"not_selected"|"maybe"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -536,7 +680,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "decision_rule": ["any_disagreement_to_owner", "majority"],"field_type": ["short_text", "long_text", "number", "choice", "checkbox", "date"],"file_requirement": ["required", "optional", "none"],"job_mode": ["standard", "safe"],"job_status": ["awaiting_upload", "queued", "running", "done", "failed"],"media_kind": ["video", "audio", "image", "text"],"member_role": ["owner", "co_manager", "member"],"processing_status": ["pending", "ready", "failed"],"request_status": ["pending", "approved", "denied"],"retention_policy": ["after_conversion", "until_results_sent", "forever"],"submission_status": ["submitted", "in_review", "pending_decision", "selected", "waitlisted", "not_selected"]
+            "decision_rule": ["any_disagreement_to_owner", "majority"],"field_type": ["short_text", "long_text", "number", "choice", "checkbox", "date"],"file_requirement": ["required", "optional", "none"],"job_mode": ["standard", "safe"],"job_status": ["awaiting_upload", "queued", "running", "done", "failed"],"media_kind": ["video", "audio", "image", "text"],"member_role": ["owner", "co_manager", "member"],"processing_status": ["pending", "ready", "failed"],"request_status": ["pending", "approved", "denied"],"retention_policy": ["after_conversion", "until_results_sent", "forever"],"submission_status": ["submitted", "in_review", "pending_decision", "selected", "waitlisted", "not_selected"],"vote_choice": ["selected", "waitlisted", "not_selected", "maybe"]
           }
         }
 } as const
