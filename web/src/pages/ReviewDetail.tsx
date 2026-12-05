@@ -256,7 +256,16 @@ function ReviewDetail() {
           <section className="detail-tags">
             <h2 className="subhead">Tags</h2>
             {canTag ? (
-              <TagEditor tags={tags} myTags={myTags} setMyTags={setMyTags} otherTagIds={otherTagIds} />
+              <TagEditor
+                projectId={projectId}
+                tags={tags}
+                myTags={myTags}
+                setMyTags={setMyTags}
+                otherTagIds={otherTagIds}
+                onTagCreated={(t) =>
+                  setData((d) => d && { ...d, tags: [...d.tags, t].sort((x, y) => x.name.localeCompare(y.name)) })
+                }
+              />
             ) : combinedTagIds.length === 0 ? (
               <p className="muted">No tags yet.</p>
             ) : (
@@ -557,18 +566,43 @@ function ReviewForm({
 }
 
 type TagEditorProps = {
+  projectId: string
   tags: { id: string; name: string }[]
   myTags: string[]
   setMyTags: (f: (cur: string[]) => string[]) => void
   otherTagIds: string[]
+  onTagCreated: (tag: { id: string; name: string }) => void
 }
 
-// Your tags (a draft, saved with the vote) and other reviewers' tags.
-function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
+// Your tags (a draft, saved with the vote) and other reviewers' tags. New
+// tags go into the project's shared pool right away; managers can delete them.
+function TagEditor({ projectId, tags, myTags, setMyTags, otherTagIds, onTagCreated }: TagEditorProps) {
+  const [newTag, setNewTag] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
-  if (tags.length === 0) return <p className="muted">This project has no tags yet.</p>
   // A tag is on the submission once: tags another reviewer added can't be added again.
   const available = tags.filter((t) => !myTags.includes(t.id) && !otherTagIds.includes(t.id))
+
+  async function create(e: FormEvent) {
+    e.preventDefault()
+    const name = newTag.trim().replace(/\s+/g, ' ')
+    if (!name) return
+    setAdding(true)
+    setError(null)
+    const { data: id, error } = await supabase.rpc('add_tag', { p_project_id: projectId, p_name: name })
+    setAdding(false)
+    if (error || !id) {
+      setError(error?.message ?? 'The tag couldn’t be added.')
+      return
+    }
+    // add_tag returns the existing tag when the name is already in the pool.
+    const existing = tags.find((t) => t.id === id)
+    if (!existing) onTagCreated({ id, name })
+    if (!otherTagIds.includes(id)) setMyTags((cur) => (cur.includes(id) ? cur : [...cur, id]))
+    setNewTag('')
+  }
+
   return (
     <div className="fields tag-fields">
       <div className="field tag-edit">
@@ -600,9 +634,9 @@ function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
           </ul>
         </div>
       )}
-      {available.length > 0 && (
-        <div className="field tag-edit">
-          <span className="label">Add Tags</span>
+      <div className="field tag-edit">
+        <span className="label">Add Tags</span>
+        {available.length > 0 && (
           <div className="chips add-tags">
             {available.map((t) => (
               <button
@@ -617,8 +651,26 @@ function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
               </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
+        <form className="addtag" onSubmit={create}>
+          <div className="input">
+            <input
+              placeholder="New Tag"
+              aria-label="New tag"
+              maxLength={40}
+              value={newTag}
+              onChange={(e) => {
+                setNewTag(e.target.value)
+                setError(null)
+              }}
+            />
+          </div>
+          <button className="btn secondary" type="submit" disabled={!newTag.trim() || adding}>
+            {adding ? 'Adding…' : 'Create Tag'}
+          </button>
+        </form>
+        {error && <p className="error">{error}</p>}
+      </div>
     </div>
   )
 }

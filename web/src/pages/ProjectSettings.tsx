@@ -10,9 +10,29 @@ import { FILE_REQUIREMENTS, MEDIA_KINDS, type FileRequirement, type MediaKind } 
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 type Project = Tables<'projects'>
-type Tag = Pick<Tables<'tags'>, 'id' | 'name'>
+// A tag in the project's shared pool: who added it (null for tags from before
+// authors were recorded) and how many acts it's on.
+type Tag = { id: string; name: string; createdBy: string | null; creatorLeft: boolean; uses: number }
+const TAG_SELECT = 'id, name, creator:project_members!tags_created_by_fkey(email, revoked_at), submission_tags(submission_id, discarded_at)'
+type TagRow = {
+  id: string
+  name: string
+  creator: { email: string; revoked_at: string | null } | { email: string; revoked_at: string | null }[] | null
+  submission_tags: { submission_id: string; discarded_at: string | null }[]
+}
+function toTag(r: TagRow): Tag {
+  const c = Array.isArray(r.creator) ? r.creator[0] ?? null : r.creator
+  return {
+    id: r.id,
+    name: r.name,
+    createdBy: c?.email ?? null,
+    creatorLeft: !!c?.revoked_at,
+    uses: new Set(r.submission_tags.filter((x) => !x.discarded_at).map((x) => x.submission_id)).size,
+  }
+}
 
 // Editable values, as the inputs hold them. Converted to/from DB columns below.
 type Form = {
@@ -178,7 +198,7 @@ export default function ProjectSettings() {
       const [p, myRole, t, et, owner] = await Promise.all([
         supabase.from('projects').select('*').eq('id', projectId).maybeSingle(),
         supabase.rpc('my_role', { p_project_id: projectId }),
-        supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
+        supabase.from('tags').select(TAG_SELECT).eq('project_id', projectId).order('name'),
         supabase.from('email_templates').select('id, status, subject, body').eq('project_id', projectId),
         supabase.from('project_members').select('email').eq('project_id', projectId).eq('role', 'owner').maybeSingle(),
       ])
@@ -190,7 +210,7 @@ export default function ProjectSettings() {
       setSaved(toForm(p.data))
       setForm(toForm(p.data))
       setRole(myRole.data ?? null)
-      setTags(t.data ?? [])
+      setTags(((t.data ?? []) as TagRow[]).map(toTag))
       setTemplates(et.data ?? [])
       setDrafts(Object.fromEntries((et.data ?? []).map((x) => [x.status, { subject: x.subject, body: x.body }])))
       setOrganizerEmail(owner.data?.email ?? '')
@@ -686,26 +706,29 @@ type TagsProps = {
 function TagsSection({ projectId, tags, setTags, canEdit }: TagsProps) {
   const [newTag, setNewTag] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<Tag | null>(null)
 
   async function addTag(e: FormEvent) {
     e.preventDefault()
-    const name = newTag.trim()
+    const name = newTag.trim().replace(/\s+/g, ' ')
     if (!name) return
-    const { data, error } = await supabase
-      .from('tags')
-      .insert({ project_id: projectId, name })
-      .select('id, name')
-      .single()
-    if (error) {
-      setError(error.code === '23505' ? `"${name}" is already a tag.` : error.message)
+    if (tags.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+      setError(`"${name}" is already a tag.`)
       return
     }
-    setTags((t) => [...t, data].sort((a, b) => a.name.localeCompare(b.name)))
+    const { data: id, error } = await supabase.rpc('add_tag', { p_project_id: projectId, p_name: name })
+    if (error || !id) {
+      setError(error?.message ?? 'The tag couldn’t be added.')
+      return
+    }
+    const { data } = await supabase.from('tags').select(TAG_SELECT).eq('id', id).single()
+    if (data) setTags((t) => [...t, toTag(data as TagRow)].sort((a, b) => a.name.localeCompare(b.name)))
     setNewTag('')
     setError(null)
   }
 
   async function removeTag(tag: Tag) {
+    setDeleting(null)
     const { error } = await supabase.from('tags').delete().eq('id', tag.id)
     if (error) {
       setError(error.message)
@@ -720,12 +743,23 @@ function TagsSection({ projectId, tags, setTags, canEdit }: TagsProps) {
       {tags.length === 0 ? (
         <p className="muted">No tags yet.</p>
       ) : (
-        <ul className="tags">
+        <ul className="tag-rows">
           {tags.map((t) => (
-            <li key={t.id} className="tag">
-              {t.name}
+            <li key={t.id}>
+              <span className="tag">{t.name}</span>
+              <span className="muted tag-by">
+                {t.createdBy && <>Added by {t.createdBy}{t.creatorLeft && ' (Left Team)'}</>}
+              </span>
+              <span className="muted tag-uses">{t.uses} {t.uses === 1 ? 'Act' : 'Acts'}</span>
               {canEdit && (
-                <button type="button" aria-label={`Remove ${t.name}`} onClick={() => removeTag(t)}>×</button>
+                <button
+                  type="button"
+                  className="textbtn"
+                  aria-label={`Delete ${t.name}`}
+                  onClick={() => (t.uses > 0 ? setDeleting(t) : removeTag(t))}
+                >
+                  Delete
+                </button>
               )}
             </li>
           ))}
@@ -737,6 +771,7 @@ function TagsSection({ projectId, tags, setTags, canEdit }: TagsProps) {
             <input
               placeholder="New Tag"
               aria-label="New tag"
+              maxLength={40}
               value={newTag}
               onChange={(e) => {
                 setNewTag(e.target.value)
@@ -748,6 +783,19 @@ function TagsSection({ projectId, tags, setTags, canEdit }: TagsProps) {
         </form>
       )}
       {error && <p className="error">{error}</p>}
+      <ConfirmDialog
+        open={!!deleting}
+        title={`Delete “${deleting?.name ?? ''}”?`}
+        onClose={() => setDeleting(null)}
+        actions={[
+          { label: 'Delete Tag', kind: 'primary', onClick: () => removeTag(deleting!) },
+          { label: 'Cancel', kind: 'text', onClick: () => setDeleting(null) },
+        ]}
+      >
+        <p>
+          It will be removed from {deleting?.uses} {deleting?.uses === 1 ? 'act' : 'acts'}. This can’t be undone.
+        </p>
+      </ConfirmDialog>
     </div>
   )
 }
