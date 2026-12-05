@@ -1,6 +1,7 @@
-import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
+import { useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { supabase } from '../lib/supabase'
 import { isTemplateDirty, type Drafts, type Draft, type Template } from '../lib/emailTemplates'
+import type { ProjectType } from '../lib/projectForm'
 import TokenField, { type TokenFieldHandle } from '../components/TokenField'
 
 // Final statuses in display order (codes stored, labels only here).
@@ -18,8 +19,15 @@ const PLACEHOLDERS: [string, string][] = [
   ['organizer_email', 'Organizer Email'],
 ]
 const KNOWN = new Set(PLACEHOLDERS.map(([key]) => key))
-// Module-level so TokenField sees a stable object.
 const LABELS: Record<string, string> = Object.fromEntries(PLACEHOLDERS)
+
+// A made-up title for the preview, to match the kind of project.
+const SAMPLE_TITLES: Record<ProjectType, string> = {
+  show: 'Juggling on a Unicycle',
+  contest: 'Sunset Over the Lake',
+  applications: 'Summer Outreach Program',
+  other: 'Neighborhood Garden Plan',
+}
 
 function unknownPlaceholders(text: string) {
   return [...text.matchAll(/\{([^{}\s]+)\}/g)].map((m) => m[1]).filter((k) => !KNOWN.has(k))
@@ -37,11 +45,16 @@ type Props = {
   canEdit: boolean
   projectName: string
   organizerEmail: string
+  projectType: ProjectType
+  // The project's own name for a submission's title ("Entry Title"), used on the placeholder.
+  titleLabel: string
 }
 
 export default function EmailTemplates({
-  templates, setTemplates, drafts, setDrafts, canEdit, projectName, organizerEmail,
+  templates, setTemplates, drafts, setDrafts, canEdit, projectName, organizerEmail, projectType, titleLabel,
 }: Props) {
+  // Memoized so TokenField sees a stable object.
+  const labels = useMemo<Record<string, string>>(() => ({ ...LABELS, act_title: titleLabel }), [titleLabel])
   const [status, setStatus] = useState<Template['status']>('selected')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -101,7 +114,7 @@ export default function EmailTemplates({
 
   const sample = {
     participant_name: 'Jordan Lee',
-    act_title: 'Juggling on a Unicycle',
+    act_title: SAMPLE_TITLES[projectType],
     project_name: projectName,
     organizer_email: organizerEmail,
   }
@@ -139,7 +152,7 @@ export default function EmailTemplates({
               <TokenField
                 ref={subjectRef}
                 labelledBy="email-subject"
-                labels={LABELS}
+                labels={labels}
                 value={draft.subject}
                 disabled={!canEdit}
                 onFocus={() => (lastField.current = 'subject')}
@@ -157,7 +170,7 @@ export default function EmailTemplates({
                 ref={bodyRef}
                 multiline
                 labelledBy="email-body"
-                labels={LABELS}
+                labels={labels}
                 value={draft.body}
                 disabled={!canEdit}
                 onFocus={() => (lastField.current = 'body')}
@@ -166,7 +179,7 @@ export default function EmailTemplates({
             </div>
             {canEdit && (
               <div className="inserts" aria-label="Insert placeholder">
-                {PLACEHOLDERS.map(([key, text]) => (
+                {PLACEHOLDERS.map(([key]) => (
                   <button
                     key={key}
                     type="button"
@@ -175,7 +188,7 @@ export default function EmailTemplates({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => insert(key)}
                   >
-                    <span className="ph">+ {text}</span>
+                    <span className="ph">+ {labels[key]}</span>
                   </button>
                 ))}
               </div>

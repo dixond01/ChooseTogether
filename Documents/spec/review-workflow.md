@@ -32,3 +32,10 @@ Submitted → In Review → **Pending Decision** → **Selected / Waitlisted / N
 - Only managers set the final status. They can change it at any time, e.g. when the show length changes. Changes after results are sent are flagged for follow-up emails.
 - **Decision log:** every status change is a new row (who, when, from → to, reason). Never overwrite history.
 - **Time budget:** show the total duration of selected acts against the target show length (e.g. "84 / 90 min").
+
+## Deleting a Submission
+- Managers delete spam, duplicates and withdrawn acts from the Submissions list (trash icon on each row), after a confirmation that says what will be lost: votes and notes, removal from reviewers' lists, and the final status if it has one.
+- Deleting is permanent and removes everything about the act: participants and their emails, answers, the file (in R2 too), assignments, votes, tags and its decision log. Tags themselves stay in the project's pool.
+- Reviewers' queues and vote counts update on their own; reviewers aren't reassigned to make up for it.
+- **Blocked once results were emailed** for the act (any email log row), so the email log stays complete. Change its status instead. Also blocked while results are being sent.
+- A file still uploading or converting can reach R2 after the delete; the converter removes its own output when it finds the job gone. An upload that finishes after the delete stays in R2 as an orphan.

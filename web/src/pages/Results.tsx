@@ -52,7 +52,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
   const [p, s, t] = await Promise.all([
     supabase
       .from('projects')
-      .select('show_enabled, target_show_seconds, results_sent_at')
+      .select('project_type, target_show_seconds, results_sent_at')
       .eq('id', projectId)
       .maybeSingle(),
     supabase
@@ -78,7 +78,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
 
   type Vote = { score: number | null; discarded_at: string | null }
   return {
-    targetSeconds: p.data.show_enabled ? p.data.target_show_seconds : null,
+    targetSeconds: p.data.project_type === 'show' ? p.data.target_show_seconds : null,
     sentAt: p.data.results_sent_at,
     templates: (t.data ?? []) as Template[],
     acts: s.data.map((x) => {

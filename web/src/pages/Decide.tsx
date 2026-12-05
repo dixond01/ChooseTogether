@@ -51,12 +51,12 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       .select(`id, act_title, description, status,
                participants(name, position),
                media_files(kind, processing_status, duration_seconds),
-               submission_answers(value_text, value_number, value_bool, value_date,
+               submission_answers(value_text, value_number, value_bool, value_date, value_options,
                                   project_fields(label, position))`)
       .eq('id', submissionId)
       .eq('project_id', projectId)
       .maybeSingle(),
-    supabase.from('projects').select('show_enabled, target_show_seconds, results_sent_at').eq('id', projectId).maybeSingle(),
+    supabase.from('projects').select('project_type, target_show_seconds, results_sent_at').eq('id', projectId).maybeSingle(),
     supabase
       .from('assignments')
       .select('id, member:project_members!assignments_member_id_fkey(email, revoked_at), votes(choice, score, notes, discarded_at)')
@@ -101,7 +101,8 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
         .map((ans) => {
           const f = one(ans.project_fields)
           const value =
-            ans.value_text ?? (ans.value_number != null ? String(ans.value_number)
+            ans.value_text ?? (ans.value_options ? ans.value_options.join(', ')
+              : ans.value_number != null ? String(ans.value_number)
               : ans.value_bool != null ? (ans.value_bool ? 'Yes' : 'No')
               : ans.value_date ?? '')
           return { label: f?.label ?? '', position: f?.position ?? 0, value }
@@ -135,7 +136,7 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
         ),
       ].sort(),
     })),
-    targetSeconds: p.data.show_enabled ? p.data.target_show_seconds : null,
+    targetSeconds: p.data.project_type === 'show' ? p.data.target_show_seconds : null,
     resultsSent: !!p.data.results_sent_at,
   }
 }

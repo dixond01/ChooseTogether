@@ -2,7 +2,10 @@
 // admin is emailed. Projects are only created when an admin approves
 // (decide-project-request). See Documents/spec/roles-and-auth.md.
 //
-// POST { name, slug, closesAt, note }
+// POST { name, slug, closesAt, note, settings? }
+// settings: the type and settings chosen in the app, applied when the request
+// is approved (see apply_project_settings()). The database checks them when
+// the request is saved.
 // Returns { request, emailError? }, or { error } with a 4xx/5xx status.
 //
 // Secret ADMIN_EMAIL: where request notices go (comma-separated for several).
@@ -10,7 +13,12 @@
 import { adminClient, getCaller, json, readJson, SLUG_RE } from '../_shared/http.ts'
 import { APP_URL, escapeHtml, formatDate, layout, sendEmail } from '../_shared/email.ts'
 
-type Body = { name?: unknown; slug?: unknown; closesAt?: unknown; note?: unknown }
+// Labels for project_type codes (the app has the same list).
+const TYPE_LABELS: Record<string, string> = {
+  show: 'Show', contest: 'Contest', applications: 'Applications', other: 'Custom',
+}
+
+type Body = { name?: unknown; slug?: unknown; closesAt?: unknown; note?: unknown; settings?: unknown }
 
 Deno.serve(async (req) => {
   const caller = await getCaller(req)
@@ -34,6 +42,11 @@ Deno.serve(async (req) => {
   if (!SLUG_RE.test(slug)) return json(400, { error: 'The form link can use lowercase letters, numbers and single dashes.' })
   if (!closesAt || isNaN(closesAt.getTime())) return json(400, { error: 'Choose when submissions close.' })
   if (!note || note.length > 2000) return json(400, { error: 'Tell us what the project is for (up to 2000 characters).' })
+  const settings = body.settings ?? {}
+  if (typeof settings !== 'object' || Array.isArray(settings) || settings === null) {
+    return json(400, { error: 'Settings must be an object.' })
+  }
+  if (JSON.stringify(settings).length > 50_000) return json(400, { error: 'Those settings are too large.' })
 
   const admin = adminClient()
 
@@ -49,14 +62,19 @@ Deno.serve(async (req) => {
       slug,
       submissions_close_at: closesAt.toISOString(),
       note,
+      settings,
     })
     .select()
     .single()
   if (error) {
     // project_requests_one_pending
     if (error.code === '23505') return json(409, { error: 'You already have a request waiting for approval.' })
+    // check_request_settings(): a setting the project can't use.
+    if (error.code === '22023') return json(400, { error: error.message })
     return json(500, { error: error.message })
   }
+
+  const typeLabel = TYPE_LABELS[(settings as { project_type?: string }).project_type ?? 'other'] ?? 'Custom'
 
   // --- Tell the admin --------------------------------------------------------
   let to = (Deno.env.get('ADMIN_EMAIL') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -81,6 +99,7 @@ Deno.serve(async (req) => {
         `<p style="font-size: 16px; line-height: 1.5;"><strong>${escapeHtml(user.email)}</strong> requested a project.</p>
   <table style="font-size: 15px; line-height: 1.5; border-collapse: collapse;">
     <tr><td style="padding: 2px 16px 2px 0; color: #5f625a;">Project</td><td>${escapeHtml(name)}</td></tr>
+    <tr><td style="padding: 2px 16px 2px 0; color: #5f625a;">Type</td><td>${escapeHtml(typeLabel)}</td></tr>
     <tr><td style="padding: 2px 16px 2px 0; color: #5f625a;">Form Link</td><td>/f/${escapeHtml(slug)}</td></tr>
     <tr><td style="padding: 2px 16px 2px 0; color: #5f625a;">Closes</td><td>${escapeHtml(formatDate(closesAt.toISOString()))}</td></tr>
   </table>

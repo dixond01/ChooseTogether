@@ -53,3 +53,10 @@ export async function objectSize(key: string): Promise<number | null> {
   if (!res.ok) throw new Error(`R2 HEAD failed: ${res.status}`)
   return Number(res.headers.get('content-length'))
 }
+
+// Deletes one object. Deleting a key that doesn't exist also succeeds.
+export async function deleteObject(key: string): Promise<void> {
+  if (!client) throw new Error('R2 is not set up')
+  const res = await client.fetch(objectUrl(key), { method: 'DELETE' })
+  if (!res.ok && res.status !== 404) throw new Error(`R2 DELETE failed: ${res.status}`)
+}

@@ -15,12 +15,15 @@ export type PublicField = Functions['get_public_form_fields']['Returns'][number]
 export const FIELD_TYPES: [FieldType, string][] = [
   ['short_text', 'Short Text'],
   ['long_text', 'Paragraph'],
-  ['choice', 'Choice'],
+  ['choice', 'Single Choice'],
+  ['multi_choice', 'Multiple Choice'],
   ['checkbox', 'Checkbox'],
   ['number', 'Number'],
   ['date', 'Date'],
 ]
 export const fieldTypeLabel = (t: FieldType) => FIELD_TYPES.find(([c]) => c === t)?.[1] ?? t
+// Types whose answers come from a list of options.
+export const hasOptions = (t: FieldType) => t === 'choice' || t === 'multi_choice'
 export const hasPlaceholder = (t: FieldType) => t === 'short_text' || t === 'long_text' || t === 'number'
 
 export const MEDIA_KINDS: [MediaKind, string][] = [
@@ -99,7 +102,9 @@ export function formatSize(bytes: number) {
 
 export type ParticipantDraft = { key: number; name: string; email: string }
 export type FileInfo = { file: File; kind: MediaKind; duration: number | null }
-export type Answers = Record<string, string | boolean>
+// Text for most fields, true/false for a checkbox, the picks for multiple choice.
+export type AnswerValue = string | boolean | string[]
+export type Answers = Record<string, AnswerValue>
 
 export type Draft = {
   title: string
@@ -121,6 +126,7 @@ export type AnswerPayload = { field_id: string } & (
   | { value_number: number }
   | { value_bool: boolean }
   | { value_date: string }
+  | { value_options: string[] }
 )
 
 // Keys: 'title', 'description', 'participants', `name-${key}`, `email-${key}`,
@@ -145,6 +151,12 @@ export function validate(d: Draft, form: PublicForm, fields: PublicField[]): Err
     const v = d.answers[f.id]
     if (f.type === 'checkbox') {
       if (f.required && v !== true) e[`field-${f.id}`] = 'This box must be checked.'
+      continue
+    }
+    if (f.type === 'multi_choice') {
+      const picks = Array.isArray(v) ? v : []
+      if (f.required && picks.length === 0) e[`field-${f.id}`] = 'Pick at least one.'
+      else if (picks.some((p) => !(f.options ?? []).includes(p))) e[`field-${f.id}`] = 'Pick from the options.'
       continue
     }
     const text = typeof v === 'string' ? v.trim() : ''
@@ -194,6 +206,11 @@ export function toPayload(d: Draft, form: PublicForm, fields: PublicField[]) {
       const v = d.answers[f.id]
       // A checkbox always has an answer: unticked is a real "no".
       if (f.type === 'checkbox') return [{ field_id: f.id, value_bool: v === true }]
+      // No picks = no answer. Picks are sent in the options' order.
+      if (f.type === 'multi_choice') {
+        const picks = Array.isArray(v) ? (f.options ?? []).filter((o) => v.includes(o)) : []
+        return picks.length ? [{ field_id: f.id, value_options: picks }] : []
+      }
       const text = typeof v === 'string' ? v.trim() : ''
       if (!text) return []
       if (f.type === 'number') return [{ field_id: f.id, value_number: Number(text) }]

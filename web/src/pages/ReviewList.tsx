@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
+import { callFunction } from '../lib/functions'
 import VotePill from '../components/VotePill'
 import ConfirmDialog from '../components/ConfirmDialog'
 import {
-  formatDuration, loadAccess, loadQueue, one, STATUS_LABELS, STATUSES,
+  formatDuration, loadAccess, loadQueue, one, isFinal, STATUS_LABELS, STATUSES,
   type Access, type Status, type VoteChoice,
 } from '../lib/review'
 
@@ -21,6 +22,8 @@ type Row = {
   myVote: VoteChoice | null
   votes: number
   reviewers: number
+  // Results were emailed, so it can't be deleted.
+  emailed: boolean
 }
 
 type SortKey = 'title' | 'duration' | 'status' | 'submitted'
@@ -40,7 +43,7 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
     supabase.from('projects').select('name').eq('id', projectId).maybeSingle(),
     supabase
       .from('submissions')
-      .select(`id, act_title, status, submitted_at,
+      .select(`id, act_title, status, submitted_at, last_emailed_status,
                media_files(duration_seconds, processing_status),
                assignments(member_id, votes(choice, discarded_at)),
                submission_tags(tag_id, discarded_at)`)
@@ -69,6 +72,7 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
         return v && !v.discarded_at
       }).length,
       reviewers: x.assignments.length,
+      emailed: x.last_emailed_status !== null,
     }
   })
   const queue = access.memberId ? await loadQueue(access.memberId) : []
@@ -91,6 +95,8 @@ export default function ReviewList() {
   const [voted, setVoted] = useState<Voted>('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortState>({ key: 'submitted', asc: true })
+  const [deleting, setDeleting] = useState<Row | null>(null)
+  const [deleted, setDeleted] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
@@ -171,6 +177,18 @@ export default function ReviewList() {
         <p>You’ve voted on every submission assigned to you.</p>
       </ConfirmDialog>
 
+      {deleting && (
+        <DeleteDialog
+          row={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleted(deleting.title)
+            setDeleting(null)
+            setVersion((v) => v + 1)
+          }}
+        />
+      )}
+
       <div className="review-head">
         {hasAssignments && (
           queue.length > 0 ? (
@@ -203,6 +221,7 @@ export default function ReviewList() {
             {activeFilters > 0 && (
               <button type="button" className="textbtn" onClick={clearFilters}>Clear Filters</button>
             )}
+            {deleted && <p className="status-msg" role="status">Deleted “{deleted}”.</p>}
             <p className="muted count">
               {shown.length} {shown.length === 1 ? 'Submission' : 'Submissions'}
             </p>
@@ -274,6 +293,7 @@ export default function ReviewList() {
                 <SortHead sort={sort} setSort={setSort} k="status" label="Status" />
                 <th className="tags-cell">Tags</th>
                 {showVotes && <th>{reviewerView ? 'My Vote' : 'Votes'}</th>}
+                {access.isManager && <th className="row-actions" aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
@@ -309,6 +329,24 @@ export default function ReviewList() {
                         : r.reviewers === 0 ? <span className="muted">Unassigned</span> : `${r.votes} / ${r.reviewers}`}
                     </td>
                   )}
+                  {access.isManager && (
+                    <td className="row-actions">
+                      <button
+                        type="button"
+                        className="delete-btn"
+                        aria-label={`Delete “${r.title}”`}
+                        title="Delete"
+                        onClick={() => {
+                          setDeleted(null)
+                          setDeleting(r)
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                          <path d="M3 5h12M7.5 5V3.5h3V5M4.5 5l.8 10h7.4l.8-10M7.5 8v4.5M10.5 8v4.5" />
+                        </svg>
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -316,6 +354,58 @@ export default function ReviewList() {
         </>
       )}
     </main>
+  )
+}
+
+// Confirms deleting one submission. What it says depends on how far the act
+// has got: reviewers' work, a final status, or results already emailed
+// (then it can't be deleted at all).
+function DeleteDialog({ row, onClose, onDeleted }: { row: Row; onClose: () => void; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (row.emailed) {
+    return (
+      <ConfirmDialog
+        open
+        title="Can’t Delete This Act"
+        onClose={onClose}
+        actions={[{ label: 'OK', kind: 'primary', onClick: onClose }]}
+      >
+        <p>Results were already emailed for “{row.title}”, so it stays in the email log. Change its status instead.</p>
+      </ConfirmDialog>
+    )
+  }
+
+  async function remove() {
+    setBusy(true)
+    setError(null)
+    const r = await callFunction<{ ok: boolean }>('delete-submission', { submission_id: row.id })
+    setBusy(false)
+    if (r.error) setError(r.error)
+    else onDeleted()
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      title="Delete Submission?"
+      onClose={onClose}
+      actions={[
+        { label: busy ? 'Deleting…' : 'Delete Submission', kind: 'danger', onClick: remove, disabled: busy },
+        { label: 'Cancel', kind: 'text', onClick: onClose, disabled: busy },
+      ]}
+    >
+      <p>“{row.title}” and its file will be permanently deleted.</p>
+      {row.votes > 0 ? (
+        <p>Its {row.votes} {row.votes === 1 ? 'vote' : 'votes'} and reviewers’ notes will be deleted too.</p>
+      ) : row.reviewers > 0 ? (
+        <p>It will be taken off {row.reviewers} {row.reviewers === 1 ? 'reviewer’s' : 'reviewers’'} lists.</p>
+      ) : null}
+      {isFinal(row.status) && <p>It’s already marked {STATUS_LABELS[row.status]}.</p>}
+      <p>This can’t be undone.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+    </ConfirmDialog>
   )
 }
 

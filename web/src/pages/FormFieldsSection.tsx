@@ -2,10 +2,11 @@
 // Each field saves on its own. The database protects submitted answers: a
 // field's type never changes, options with answers can only grow, and a field
 // with answers can only be hidden, not deleted.
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import type { Tables } from '../lib/database.types'
-import { FIELD_TYPES, fieldTypeLabel, hasPlaceholder, type FieldType } from '../lib/formFields'
+import type { FieldDraft } from '../lib/projectForm'
+import { FIELD_TYPES, fieldTypeLabel, hasOptions, hasPlaceholder, type FieldType } from '../lib/formFields'
 
 type Field = Tables<'project_fields'>
 
@@ -70,7 +71,7 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
 
   return (
     <div className="fields">
-      {fields.length === 0 ? (
+      {fields.length === 0 && !canEdit ? (
         <p className="muted">No custom fields yet.</p>
       ) : (
         <ol className="form-fields">
@@ -78,12 +79,20 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
             <li key={f.id} className={f.archived_at ? 'is-hidden' : undefined}>
               {editing === f.id ? (
                 <FieldEditor
-                  projectId={projectId}
                   field={f}
-                  nextPosition={0}
-                  onSaved={(saved) => {
-                    replace(saved)
+                  fieldId={f.id}
+                  onSave={async ({ label, required, placeholder, options }) => {
+                    // The type can't change once a field is saved.
+                    const { data, error } = await supabase
+                      .from('project_fields')
+                      .update({ label, required, placeholder, options })
+                      .eq('id', f.id)
+                      .select()
+                      .single()
+                    if (error) return error.message
+                    replace(data)
                     setEditing(null)
+                    return null
                   }}
                   onCancel={() => setEditing(null)}
                   onDelete={() => remove(f)}
@@ -91,19 +100,7 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
               ) : (
                 <div className="ff-row">
                   {canEdit && (
-                    <span className="ff-move">
-                      <button type="button" aria-label={`Move ${f.label} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-                        <Chevron up />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Move ${f.label} down`}
-                        disabled={i === fields.length - 1}
-                        onClick={() => move(i, 1)}
-                      >
-                        <Chevron />
-                      </button>
-                    </span>
+                    <MoveButtons label={f.label} index={i} count={fields.length} onMove={(by) => move(i, by)} />
                   )}
                   <span className="ff-label">{f.label}</span>
                   <span className="pill">{fieldTypeLabel(f.type)}</span>
@@ -121,33 +118,75 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
               )}
             </li>
           ))}
+          {canEdit && (
+            <AddFieldRow open={editing === 'new'} onOpen={() => setEditing('new')}>
+              <FieldEditor
+                field={null}
+                onSave={async (values) => {
+                  const { data, error } = await supabase
+                    .from('project_fields')
+                    .insert({ ...values, project_id: projectId, position: Math.max(0, ...fields.map((f) => f.position)) + 1 })
+                    .select()
+                    .single()
+                  if (error) return error.message
+                  setFields((fs) => [...fs!, data])
+                  setEditing(null)
+                  setError(null)
+                  return null
+                }}
+                onCancel={() => setEditing(null)}
+              />
+            </AddFieldRow>
+          )}
         </ol>
       )}
-
-      {canEdit &&
-        (editing === 'new' ? (
-          <FieldEditor
-            projectId={projectId}
-            field={null}
-            nextPosition={Math.max(0, ...fields.map((f) => f.position)) + 1}
-            onSaved={(saved) => {
-              setFields((fs) => [...fs!, saved])
-              setEditing(null)
-              setError(null)
-            }}
-            onCancel={() => setEditing(null)}
-          />
-        ) : (
-          <div>
-            <button type="button" className="btn" onClick={() => setEditing('new')}>Add Field</button>
-          </div>
-        ))}
       {error && <p className="error">{error}</p>}
     </div>
   )
 }
 
-function Chevron({ up = false }: { up?: boolean }) {
+// Up/down arrows for reordering. A lone field has nothing to move past, so it
+// gets an empty column instead, keeping labels lined up with the Add Field row.
+export function MoveButtons({ label, index, count, onMove }: {
+  label: string
+  index: number
+  count: number
+  onMove: (by: -1 | 1) => void
+}) {
+  if (count < 2) return <span className="ff-move" aria-hidden="true" />
+  return (
+    <span className="ff-move">
+      <button type="button" aria-label={`Move ${label} up`} disabled={index === 0} onClick={() => onMove(-1)}>
+        <Chevron up />
+      </button>
+      <button type="button" aria-label={`Move ${label} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
+        <Chevron />
+      </button>
+    </span>
+  )
+}
+
+// The list's last row: "Add Field", which opens the new-field editor in place.
+export function AddFieldRow({ open, onOpen, children }: { open: boolean; onOpen: () => void; children: ReactNode }) {
+  return (
+    <li className="ff-add">
+      {open ? (
+        children
+      ) : (
+        <button type="button" className="ff-add-btn" onClick={onOpen}>
+          <span className="ff-move" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <path d="M6 1 V11 M1 6 H11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </span>
+          Add Field
+        </button>
+      )}
+    </li>
+  )
+}
+
+export function Chevron({ up = false }: { up?: boolean }) {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
       <path d={up ? 'M2 8 L6 4 L10 8' : 'M2 4 L6 8 L10 4'} fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -156,15 +195,21 @@ function Chevron({ up = false }: { up?: boolean }) {
 }
 
 type EditorProps = {
-  projectId: string
-  field: Field | null // null = new field
-  nextPosition: number
-  onSaved: (f: Field) => void
+  field: FieldDraft | null // null = new field
+  // A saved field's id: its options with answers are locked. New Project's
+  // unsaved fields have none.
+  fieldId?: string
+  // Saves the values (the type only matters for a new field). Returns an error message, or null.
+  onSave: (values: FieldDraft) => Promise<string | null>
   onCancel: () => void
   onDelete?: () => void
+  // Unsaved fields (New Project) can still change type, so no warning there.
+  draft?: boolean
 }
 
-function FieldEditor({ projectId, field, nextPosition, onSaved, onCancel, onDelete }: EditorProps) {
+// Adds or edits one custom field. Settings saves it to the database; New
+// Project keeps it in a list until the project is created.
+export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft }: EditorProps) {
   const [label, setLabel] = useState(field?.label ?? '')
   const [type, setType] = useState<FieldType>(field?.type ?? 'short_text')
   const [required, setRequired] = useState(field?.required ?? false)
@@ -176,46 +221,39 @@ function FieldEditor({ projectId, field, nextPosition, onSaved, onCancel, onDele
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!field || field.type !== 'choice') return
+    if (!field || !fieldId || !hasOptions(field.type)) return
     supabase
       .from('submission_answers')
       .select('field_id', { count: 'exact', head: true })
-      .eq('field_id', field.id)
+      .eq('field_id', fieldId)
       .then(({ count }) => {
         if (count) setLockedCount(field.options?.length ?? 0)
       })
-  }, [field])
+  }, [field, fieldId])
 
   const cleanOptions = options.map((o) => o.trim()).filter(Boolean)
   const duplicate = new Set(cleanOptions.map((o) => o.toLowerCase())).size !== cleanOptions.length
-  const valid = label.trim() && (type !== 'choice' || (cleanOptions.length >= 2 && !duplicate))
+  const valid = label.trim() && (!hasOptions(type) || (cleanOptions.length >= 2 && !duplicate))
   const dirty =
     !field ||
     label !== field.label ||
     required !== field.required ||
     placeholder !== (field.placeholder ?? '') ||
-    (type === 'choice' && cleanOptions.join('\n') !== (field.options ?? []).join('\n'))
+    (hasOptions(type) && cleanOptions.join('\n') !== (field.options ?? []).join('\n'))
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (!valid) return
     setSaving(true)
-    const values = {
+    const err = await onSave({
       label: label.trim(),
+      type,
       required,
       placeholder: hasPlaceholder(type) ? placeholder.trim() || null : null,
-      options: type === 'choice' ? cleanOptions : null,
-    }
-    const result = field
-      ? await supabase.from('project_fields').update(values).eq('id', field.id).select().single()
-      : await supabase
-          .from('project_fields')
-          .insert({ ...values, project_id: projectId, type, position: nextPosition })
-          .select()
-          .single()
+      options: hasOptions(type) ? cleanOptions : null,
+    })
     setSaving(false)
-    if (result.error) return setError(result.error.message)
-    onSaved(result.data)
+    setError(err)
   }
 
   return (
@@ -237,8 +275,8 @@ function FieldEditor({ projectId, field, nextPosition, onSaved, onCancel, onDele
 
       <div className="field">
         <span className="label">Type</span>
-        {field ? (
-          <div className="value"><strong>{fieldTypeLabel(field.type)}</strong></div>
+        {fieldId ? (
+          <div className="value"><strong>{fieldTypeLabel(type)}</strong></div>
         ) : (
           <div className="choices" role="radiogroup">
             {FIELD_TYPES.map(([code, name]) => (
@@ -251,7 +289,7 @@ function FieldEditor({ projectId, field, nextPosition, onSaved, onCancel, onDele
         )}
       </div>
 
-      {type === 'choice' && (
+      {hasOptions(type) && (
         <div className="field">
           <span className="label">Options</span>
           <ul className="ff-options">
@@ -306,7 +344,7 @@ function FieldEditor({ projectId, field, nextPosition, onSaved, onCancel, onDele
         {type === 'checkbox' ? 'Must Be Checked' : 'Required'}
       </label>
 
-      {!field && <p className="warn">A field's type can't be changed after it's added.</p>}
+      {!field && !draft && <p className="warn">A field's type can't be changed after it's added.</p>}
 
       <div className="row">
         <button className="btn" type="submit" disabled={!valid || !dirty || saving}>

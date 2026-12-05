@@ -2,8 +2,9 @@ import { useEffect, useRef, type ReactNode } from 'react'
 
 export type DialogAction = {
   label: string
-  // primary: filled plum. secondary: white with a plum border. text: plain link.
-  kind: 'primary' | 'secondary' | 'text'
+  // primary: filled plum. danger: filled red, for deleting. secondary: white
+  // with a plum border. text: plain link.
+  kind: 'primary' | 'danger' | 'secondary' | 'text'
   onClick: () => void
   disabled?: boolean
 }
@@ -36,7 +37,7 @@ export default function ConfirmDialog({ open, title, children, actions, onClose 
           <button
             key={a.label}
             type="button"
-            className={a.kind === 'primary' ? 'btn' : a.kind === 'secondary' ? 'btn secondary' : 'textbtn'}
+            className={{ primary: 'btn', danger: 'btn danger', secondary: 'btn secondary', text: 'textbtn' }[a.kind]}
             onClick={a.onClick}
             disabled={a.disabled}
           >

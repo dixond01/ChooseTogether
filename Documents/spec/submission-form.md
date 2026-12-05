@@ -14,9 +14,9 @@ A public form with no login. Every project shares a few fixed core fields, and e
 ## Custom fields (per project)
 Managers add these in settings (**Form Fields**). Examples: the talent show's "Stage & Equipment Needs" (long text, optional, placeholder "e.g. 2 handheld mics, piano, chair, backing track"), or a newspaper's "Section" (choice).
 
-- Field types are fixed codes: `short_text`, `long_text`, `number`, `choice` (pick one), `checkbox` (yes/no; a required checkbox must be ticked), `date`.
-- Each field has a label, required flag, position (form order), optional placeholder (text and number types), and options (choice only, at least 2).
-- Answers are stored in `submission_answers`, one row per submission and field, in the value column that matches the type (`value_text`, `value_number`, `value_bool`, `value_date`). The database checks the value matches the field's type and project, and that a choice answer is one of the options.
+- Field types are fixed codes: `short_text`, `long_text`, `number`, `choice` (Single Choice: pick one), `multi_choice` (Multiple Choice: pick any number; a required one needs at least one pick), `checkbox` (yes/no; a required checkbox must be ticked), `date`.
+- Each field has a label, required flag, position (form order), optional placeholder (text and number types), and options (single and multiple choice only, at least 2).
+- Answers are stored in `submission_answers`, one row per submission and field, in the value column that matches the type (`value_text`, `value_number`, `value_bool`, `value_date`, or `value_options` for multiple choice: the picks, in option order). The database checks the value matches the field's type and project, that a choice answer is one of the options, and that multiple-choice picks are all options with none repeated. Reviewers see the picks as a comma-separated list.
 - Blank optional answers are not stored.
 
 ### Protecting submitted data
