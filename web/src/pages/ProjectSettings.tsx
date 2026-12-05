@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
+import { callFunction } from '../lib/functions'
 import type { Enums, Tables, TablesUpdate } from '../lib/database.types'
 import { formatDeadline, formatShortDate, publicFormUrl, SLUG_PATTERN } from '../lib/format'
 import { isTemplateDirty, type Drafts, type Template } from '../lib/emailTemplates'
@@ -520,9 +521,9 @@ function TagsSection({ projectId, tags, setTags, canEdit }: TagsProps) {
   )
 }
 
-// Owner only (the "owner deletes project" RLS policy enforces it). Deleting
-// cascades to members, tags, submissions, participants, media rows and jobs.
-// TODO: once uploads exist, the R2 files also need deleting (server-side).
+// Owner only (delete_project() enforces it). Deleting cascades to members,
+// tags, submissions, participants, media rows and jobs; the delete-project
+// Edge Function then removes the project's files from R2.
 function DeleteProject({ projectId, projectName }: { projectId: string; projectName: string }) {
   const navigate = useNavigate()
   const [confirm, setConfirm] = useState('')
@@ -535,11 +536,10 @@ function DeleteProject({ projectId, projectName }: { projectId: string; projectN
     if (!matches) return
     setDeleting(true)
     setError(null)
-    // .select() returns the deleted rows, so a delete blocked by RLS (0 rows) shows as an error.
-    const { data, error } = await supabase.from('projects').delete().eq('id', projectId).select('id')
+    const res = await callFunction<{ ok: boolean }>('delete-project', { project_id: projectId })
     setDeleting(false)
-    if (error || !data?.length) {
-      setError(error?.message ?? 'Only the owner can delete this project.')
+    if (res.error) {
+      setError(res.error)
       return
     }
     navigate('/', { replace: true })
