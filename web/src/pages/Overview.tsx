@@ -171,10 +171,10 @@ export default function Overview() {
               <span className="ov-row-label big">
                 {data.pending.length === 1 ? 'Act Where Reviewers Disagree' : 'Acts Where Reviewers Disagree'}
               </span>
-              <Link className="btn secondary" to={`${base}/review/${data.pending[0].id}`}>Decide One by One</Link>
+              <Link className="btn secondary" to={`${base}/decide/${data.pending[0].id}`}>Decide One by One</Link>
             </div>
             {shown.map((act) => (
-              <DecideCard key={act.id} act={act} href={`${base}/review/${act.id}`} onSaved={reload} />
+              <DecideCard key={act.id} act={act} href={`${base}/decide/${act.id}`} onSaved={reload} />
             ))}
             {data.pending.length > PREVIEW && (
               <button type="button" className="ov-more" onClick={() => setShowAll((s) => !s)}>

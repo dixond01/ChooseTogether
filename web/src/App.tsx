@@ -12,6 +12,7 @@ import ReviewList from './pages/ReviewList'
 import ReviewDetail, { ReviewQueue } from './pages/ReviewDetail'
 import Results from './pages/Results'
 import Overview from './pages/Overview'
+import Decide from './pages/Decide'
 import ProjectNav, { ProjectHome } from './components/ProjectNav'
 
 import { LOGO_URL } from './lib/format'
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/projects/:projectId/review" element={<RequireAuth><ReviewList /></RequireAuth>} />
           <Route path="/projects/:projectId/review/queue" element={<RequireAuth><ReviewQueue /></RequireAuth>} />
           <Route path="/projects/:projectId/results" element={<RequireAuth><Results /></RequireAuth>} />
+          <Route path="/projects/:projectId/decide/:submissionId" element={<RequireAuth><Decide /></RequireAuth>} />
           <Route
             path="/projects/:projectId/review/:submissionId"
             element={<RequireAuth><ReviewDetail /></RequireAuth>}

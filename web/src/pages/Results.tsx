@@ -292,7 +292,7 @@ export default function Results() {
             {shown.map((a) => (
               <tr key={a.id}>
                 <td>
-                  <Link className="res-act" to={`/projects/${projectId}/review/${a.id}`}>{a.title}</Link>
+                  <Link className="res-act" to={`/projects/${projectId}/${isManager ? 'decide' : 'review'}/${a.id}`}>{a.title}</Link>
                 </td>
                 <td><span className={`res-status status-${a.status}`}>{STATUS_LABELS[a.status]}</span></td>
                 <td>{formatDuration(a.duration)}</td>
