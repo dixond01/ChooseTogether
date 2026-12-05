@@ -134,8 +134,8 @@ export default function TeamSection({ projectId, canEdit }: Props) {
   }
 
   // Soft delete: revoked_at cuts access through RLS right away, even with a
-  // valid session. TODO (review MVP): reassign unfinished assignments and ask
-  // "Keep their votes?" once votes exist.
+  // valid session. A database trigger hands their unvoted acts to other
+  // reviewers; votes they already cast stay and keep counting.
   async function remove(m: Member) {
     setBusyId(m.id)
     setMessage(null)
