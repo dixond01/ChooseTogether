@@ -828,6 +828,7 @@ dialog.confirm .warn { margin-top: 16px; text-align: left; }
 }
 .decide-panel-main { flex: 999 1 460px; display: flex; flex-direction: column; gap: 16px; }
 .decide-panel-title { font: 400 36px/1.1 var(--display); color: var(--plum); }
+.decide-follow-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .decide-big-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .decide-big {
   min-height: 68px; padding: 18px 12px; border: 2px solid currentColor; border-radius: var(--radius);

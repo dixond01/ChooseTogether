@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
+import { callFunction } from '../lib/functions'
+import ConfirmDialog from '../components/ConfirmDialog'
 import Player, { type Media } from '../components/Player'
 import History, { type LogRow } from '../components/History'
 import {
@@ -36,6 +38,8 @@ type DecideData = {
   acts: Act[] // every act in the project, oldest submission first
   targetSeconds: number | null
   resultsSent: boolean
+  // People whose last email about this act named a different status.
+  followUps: number
 }
 
 const DECISIONS: [Final, string][] = [
@@ -45,7 +49,7 @@ const DECISIONS: [Final, string][] = [
 ]
 
 async function fetchDecide(projectId: string, submissionId: string): Promise<DecideData | { error: string }> {
-  const [s, p, a, all, lg, swaps] = await Promise.all([
+  const [s, p, a, all, lg, swaps, fu] = await Promise.all([
     supabase
       .from('submissions')
       .select(`id, act_title, description, status,
@@ -72,6 +76,7 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       .eq('submission_id', submissionId)
       .order('created_at', { ascending: false }),
     loadReviewerChanges(submissionId),
+    supabase.rpc('follow_ups_needed', { p_project_id: projectId }),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   if (p.error || !p.data || a.error || all.error) {
@@ -138,6 +143,7 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
     })),
     targetSeconds: p.data.project_type === 'show' ? p.data.target_show_seconds : null,
     resultsSent: !!p.data.results_sent_at,
+    followUps: (fu.data ?? []).filter((x) => x.submission_id === submissionId).length,
   }
 }
 
@@ -161,6 +167,9 @@ function Decide() {
   const [saveError, setSaveError] = useState<string | null>(null)
   // Bumped to reload after Save.
   const [version, setVersion] = useState(0)
+  const [confirmFollowUp, setConfirmFollowUp] = useState(false)
+  const [sendingFollowUp, setSendingFollowUp] = useState(false)
+  const [followUpResult, setFollowUpResult] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -191,7 +200,7 @@ function Decide() {
     )
   }
   if (!data) return <p className="loading">Loading…</p>
-  const { sub, columns, log, acts, targetSeconds, resultsSent } = data
+  const { sub, columns, log, acts, targetSeconds, resultsSent, followUps } = data
 
   // Acts waiting on a manager, in the Overview's order.
   const toDecide = acts.filter((x) => x.status === 'pending_decision')
@@ -222,6 +231,24 @@ function Decide() {
     if (then === 'next') navigate(next ? decideUrl(next.id) : `${base}/overview`)
     else setVersion((v) => v + 1)
   }
+
+  async function sendFollowUp() {
+    setConfirmFollowUp(false)
+    setSendingFollowUp(true)
+    setFollowUpResult(null)
+    const r = await callFunction<{ sent?: number; failed?: number }>(
+      'send-results', { projectId, followUp: true, submissionId: sub.id })
+    setSendingFollowUp(false)
+    const sent = r.sent ?? 0
+    const failed = r.failed ?? 0
+    const emails = (n: number) => `${n} ${n === 1 ? 'email' : 'emails'}`
+    const parts = sent > 0 ? [`Follow-up sent (${emails(sent)}).`] : []
+    if (failed > 0) parts.push(`${emails(failed)} couldn't be sent. The Email Log on Results has the details.`)
+    else if (r.error) parts.push(r.error)
+    setFollowUpResult({ ok: !r.error && failed === 0, text: parts.join(' ') })
+    setVersion((v) => v + 1)
+  }
+  const canFollowUp = followUps > 0 && isFinal(sub.status) && !changed
 
   return (
     <main className="page decide">
@@ -349,6 +376,35 @@ function Decide() {
             )}
           </div>
           {saveError && <p className="error">{saveError}</p>}
+          {canFollowUp && (
+            <div className="decide-follow-up">
+              <span className="dot dot-gold" />
+              <span>
+                {followUps === 1 ? '1 person was' : `${followUps} people were`} emailed a different result.
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={sendingFollowUp}
+                onClick={() => setConfirmFollowUp(true)}
+              >
+                {sendingFollowUp ? 'Sending…' : 'Send Follow-Up'}
+              </button>
+            </div>
+          )}
+          {followUpResult && <p className={followUpResult.ok ? 'status-msg' : 'error'}>{followUpResult.text}</p>}
+          <ConfirmDialog
+            open={confirmFollowUp}
+            title={`Email ${followUps === 1 ? '1 Person' : `${followUps} People`}?`}
+            onClose={() => setConfirmFollowUp(false)}
+            actions={[
+              { label: 'Send Follow-Up', kind: 'primary', onClick: sendFollowUp },
+              { label: 'Cancel', kind: 'text', onClick: () => setConfirmFollowUp(false) },
+            ]}
+          >
+            <p>They'll get the {STATUS_LABELS[sub.status]} email, marked as an update.</p>
+            <p className="warn">Emails can't be taken back once sent.</p>
+          </ConfirmDialog>
         </div>
         <IfSelected act={acts.find((x) => x.id === sub.id)!} acts={acts} targetSeconds={targetSeconds} decideUrl={decideUrl} />
       </section>

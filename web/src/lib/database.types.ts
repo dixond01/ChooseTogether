@@ -494,6 +494,9 @@ isOneToOne: true
               "assigned_count": number,"short_count": number
             }[]
                            },
+"begin_follow_up_send":
+{ Args: { "p_project_id": string }; Returns: string
+                           },
 "begin_results_send":
 { Args: { "p_project_id": string }; Returns: string
                            },
@@ -595,6 +598,11 @@ isOneToOne: true
                            },
 "finish_job":
 { Args: { "p_converted_key"?: string,"p_duration_seconds"?: number,"p_error"?: string,"p_job_id": string,"p_ok": boolean }; Returns: boolean
+                           },
+"follow_ups_needed":
+{ Args: { "p_project_id": string }; Returns: {
+              "recipient_email": string,"status_now": Database["public"]['Enums']["submission_status"],"status_sent": Database["public"]['Enums']["submission_status"],"submission_id": string
+            }[]
                            },
 "get_public_form":
 { Args: { "p_slug": string }; Returns: {
