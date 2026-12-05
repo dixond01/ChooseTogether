@@ -35,6 +35,16 @@ export async function signedPutUrl(key: string, seconds = 3600): Promise<string>
   return signed.url
 }
 
+// A URL the browser can GET (play or open) one file from, valid for `seconds`.
+// A <video> keeps streaming a file it started before the URL expired.
+export async function signedGetUrl(key: string, seconds = 3600): Promise<string> {
+  if (!client) throw new Error('R2 is not set up')
+  const url = objectUrl(key)
+  url.searchParams.set('X-Amz-Expires', String(seconds))
+  const signed = await client.sign(new Request(url, { method: 'GET' }), { aws: { signQuery: true } })
+  return signed.url
+}
+
 // The object's size in bytes, or null if it doesn't exist.
 export async function objectSize(key: string): Promise<number | null> {
   if (!client) throw new Error('R2 is not set up')
