@@ -42,8 +42,13 @@ select ('a' || s || r || '00000-0000-0000-0000-000000000000')::uuid,
        ('d100000' || r || '-0000-0000-0000-000000000000')::uuid
 from (values (1,1),(1,2),(2,1),(2,2),(3,1),(3,2),(4,1),(4,2),(4,3),(5,1),(5,2),(5,3),(6,1),(6,5)) x(s, r);
 
--- dgone leaves before voting.
+-- dgone leaves before voting. Removing a member now hands their acts to
+-- someone else (member_removal.test.sql); this checks the case where the act
+-- keeps the departed reviewer (removed before handoffs existed), so the
+-- handoff is switched off for this one removal.
+alter table public.project_members disable trigger project_members_release_on_removal;
 update public.project_members set revoked_at = now() where id = 'd1000005-0000-0000-0000-000000000000';
+alter table public.project_members enable trigger project_members_release_on_removal;
 
 -- Casts (or changes) a vote. Votes from SQL here bypass RLS; the triggers still run.
 create function pg_temp.vote(s int, r int, c public.vote_choice) returns void

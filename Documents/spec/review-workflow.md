@@ -10,7 +10,7 @@
   - The panel shows how many reviewers count against the target ("1 of 2"); someone who left the team without voting doesn't count.
   - A swapped-off reviewer's vote stops counting but is logged. Swapping them back restores it. Automatic assignment never puts them back by itself.
   - An act waiting on a manager goes back to In Review for the new reviewer's vote.
-- When a member leaves the rotation (e.g. a manager turns off Review Acts), their acts that still need their vote go to the next eligible reviewer, or are left short if no one is free. Votes they already cast stay.
+- When a member leaves the rotation (e.g. a manager turns off Review Acts) or is removed from the team, their acts that still need their vote go to the next eligible reviewer, or are left short if no one is free. Votes they already cast stay.
 
 ## Reviewing
 - **Reviewing and deciding are separate.** Owners and co-managers decide on the decision page. They review only if they turn on **Review Acts** for themselves in Team settings, which puts them in the rotation; their vote then counts as one reviewer's Like any reviewer, they see other votes on an act only after voting on it.
