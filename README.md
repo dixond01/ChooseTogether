@@ -117,7 +117,7 @@ flowchart LR
 
 ## Demo Video
 ## Key Learnings
-- This project gave me an invaluable opportunity to build an application from database architecture to server set-up to UI design. I had to figure out how each element tied in to the larger design, as well as what the data looked like in the database and R2.
+- This project gave me an invaluable opportunity to build an application from database architecture to services to UI design. I had to figure out how each element tied in to the larger design, as well as what the data looked like in the database and R2.
 - Programming with AI can help me bring my ideas to life, but I have to be careful with how I use it. I split the project into chunks and went through them one-by-one with a new context window each time, and while this strategy worked, there were sometimes disagreements between agents that could have been settled with a better AGENTS.md or more robust rules. The next time I use AI heavily, I want to establish more programming rules and a design workflow so I don't have to repeat the same commands over again, and agents will use a pattern to present me with information and decisions.
 - File storage is a complicated issue, especially when files need to be displayed in the browser. Phone submissions come with incompatible file types that have to be converted by a worker, and both files need to be stored in the cloud somewhere. I originally assumed each file would be stored as bytes or text in the database, but an R2 bucket gives me more storage, and linking to the file's location in the database keeps queries fast.
 - Real applications need robust testing. I tried to test the application at every stage, but I didn't have time to investigate all the edge cases, and I'm sure there are parts of the application that don't work as intended. Real applications need iterative, focused testing to root out every bug, and I regret that I didn't have the time to do this because I'm sure it would have turned out much better than it did. 
@@ -135,18 +135,16 @@ The frontend is a React + TypeScript app built with Vite and hosted on GitHub Pa
 - A submission doesn't depend on conversion. If the Lambda call fails, the submission is still saved and its conversion job waits as `queued`.
 - A pg_cron job runs every 5 minutes. It requeues jobs whose Lambda crashed or timed out (their lease expired), re-invokes jobs that were never picked up, and marks a job `failed` after 3 attempts. A team member can then run Reprocess, which retries in a safer mode as long as the original file still exists.
 - Every email is logged with Resend's message ID and a sent or failed result, so failed sends can be found and sent again.
-- Free Supabase projects pause after a week of inactivity and have limited backups, so I keep the project active during the show and take `pg_dump` backups.
 
 ### Scaling
 - The database load is small: about 300 submissions and 10 reviewers for the talent show. Foreign keys and `(project_id, status)` are indexed.
-- Video conversion is the heavy part, and Lambda scales it out. Each upload gets its own invocation, so a last-minute rush of 50 videos converts in parallel instead of in a line. Lambda's concurrency limit can be lowered to cap cost.
-- Files upload straight from the browser to R2 with signed URLs, so large files never pass through my server code.
+- Video conversion is the heavy part, and Lambda conversion scales it out. Each upload gets its own invocation, so a last-minute rush of 50 videos converts in parallel instead of in a line. Lambda's concurrency limit can be lowered to cap cost.
 - New projects need site admin approval, which keeps storage and email costs on the free tiers under control.
 
 ### Performance
 - The converter picks its ffmpeg preset from the video's estimated work (length × resolution). Short videos get a slower, higher-quality preset, and long ones a faster preset that still finishes within Lambda's 15-minute limit. A 3:53 phone video that timed out on `medium` now converts in about 6 minutes on `veryfast`.
 - Converted MP4s stream directly from R2, and files that already play in browsers skip conversion and link to the original.
-- The frontend is a static site served from GitHub Pages' CDN, and the database stores only file locations, not file bytes, so queries stay fast.
+- The frontend is on GitHub Pages, and the database stores only file locations, not file bytes.
 
 ### Authentication
 - Team members sign in with Supabase magic links, so there are no passwords to store.
