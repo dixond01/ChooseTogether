@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Results: Table With Templates</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Tenor+Sans&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#fff}
+a{color:#6e2f63;text-decoration:none}
+button{cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'Tenor Sans', sans-serif; color: #3b3e37; background: #ffffff; min-height: 100%">
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 32px; border-bottom: 1px solid #ecdfe8; flex-wrap: wrap; gap: 12px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><circle cx="8" cy="18" r="7" fill="#d1a318"></circle><rect x="13" y="10" width="13" height="13" rx="2" fill="#3b3e37" transform="rotate(-8 19 16)"></rect><path d="M12 2 L20 14 L4 14 Z" fill="#6e2f63"></path></svg>
+      <span style="font-family: Marcellus, serif; font-size: 22px">ChooseTogether</span>
+    </div>
+    <nav style="display: flex; gap: 28px; font-size: 15px">
+      <a href="#" style="color: #3b3e37">Overview</a>
+      <a href="#" style="color: #3b3e37">Submissions</a>
+      <a href="#" style="color: #6e2f63; border-bottom: 2px solid #6e2f63; padding-bottom: 4px">Results</a>
+      <sc-if value="{{ isManager }}" hint-placeholder-val="{{ true }}"><a href="#" style="color: #3b3e37">Settings</a></sc-if>
+    </nav>
+  </header>
+
+  <main style="max-width: 1180px; margin: 0 auto; padding: 48px 40px 64px; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+      <div style="display: flex; align-items: center; gap: 18px; flex-wrap: wrap">
+        <h1 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; font-size: 56px; line-height: 1.05">Current Results</h1>
+        <sc-if value="{{ isTeam }}" hint-placeholder-val="{{ false }}">
+          <span style="padding: 4px 14px; border: 1px solid #d1a318; border-radius: 999px; font-size: 15px">Not Final</span>
+        </sc-if>
+      </div>
+      <div style="display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+        <div style="display: flex; align-items: baseline; gap: 8px">
+          <span style="font-family: Marcellus, serif; font-size: 30px">84</span><span style="font-size: 16px; color: #5f625a">/ 90 min Selected</span>
+        </div>
+        <sc-if value="{{ isManager }}" hint-placeholder-val="{{ true }}">
+          <a href="#" style="border: 1px solid #6e2f63; padding: 11px 18px; border-radius: 10px; font-size: 15px">Download Spreadsheet</a>
+        </sc-if>
+      </div>
+    </div>
+
+    <sc-if value="{{ isManager }}" hint-placeholder-val="{{ true }}">
+      <section style="display: flex; flex-direction: column; gap: 14px; padding: 6px 22px; background: #f8f1f6; border-radius: 10px; border: 1px solid #ecdfe8">
+        <h2 style="margin: 0">
+          <button type="button" onClick="{{ toggle }}" aria-expanded="{{ expandedAttr }}" style="font: inherit; width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 0; border: 0; background: none; color: #3b3e37; text-align: left; min-height: 48px">
+            <svg width="18" height="14" viewBox="0 0 16 12" aria-hidden="true"><rect x="0.75" y="0.75" width="14.5" height="10.5" rx="1.5" fill="none" stroke="#6e2f63" stroke-width="1.5"></rect><path d="M1 1.5 L8 7 L15 1.5" fill="none" stroke="#6e2f63" stroke-width="1.5"></path></svg>
+            <span style="font-family: Marcellus, serif; font-weight: 400; font-size: 26px; flex: 1">Result Email Templates</span>
+            <span style="font-size: 15px; color: #5f625a">{{ emailState }}</span>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="transform: {{ chevron }}"><path d="M3 6 L8 11 L13 6" fill="none" stroke="#6e2f63" stroke-width="1.8"></path></svg>
+          </button>
+        </h2>
+        <sc-if value="{{ showEmails }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px">
+        <div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap; justify-content: flex-end">
+          <span style="display: flex; align-items: center; gap: 10px; font-size: 15px"><span style="width: 10px; height: 10px; border-radius: 50%; background: #d1a318"></span>151 Acts Not Decided</span>
+          <button type="button" disabled="" style="font: inherit; font-size: 15px; padding: 12px 22px; border-radius: 10px; border: 0; background: #c9adc2; color: #fff; min-height: 44px; cursor: default">Send Results</button>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px">
+          <sc-for list="{{ templates }}" as="t" hint-placeholder-count="3">
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: #ffffff; border-radius: 10px; border: 1px solid {{ t.border }}">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span style="width: 10px; height: 10px; border-radius: 50%; background: {{ t.color }}"></span>
+                <span style="font-weight: 700; font-size: 15px; flex: 1">{{ t.name }}</span>
+                <span style="font-size: 14px; color: #5f625a">{{ t.people }}</span>
+              </div>
+              <span style="font-size: 14px; color: #5f625a">{{ t.preview }}</span>
+              <a href="#" style="align-self: flex-start; border: 1px solid #6e2f63; padding: 6px 12px; border-radius: 10px; font-size: 14px; margin-top: 2px">Edit Template</a>
+            </div>
+          </sc-for>
+        </div>
+        </div>
+        </sc-if>
+      </section>
+    </sc-if>
+
+    <div role="tablist" style="display: flex; gap: 10px; flex-wrap: wrap">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="5">
+        <button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="font: inherit; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 10px; border: 1px solid {{ t.border }}; background: {{ t.bg }}; color: #3b3e37; font-size: 15px; min-height: 46px">
+          <span style="width: 10px; height: 10px; border-radius: 50%; background: {{ t.color }}"></span>
+          {{ t.name }}
+          <span style="font-family: Marcellus, serif; font-size: 20px">{{ t.count }}</span>
+        </button>
+      </sc-for>
+    </div>
+
+    <div style="overflow-x: auto">
+      <table style="width: 100%; min-width: 860px; border-collapse: collapse; font-size: 15px">
+        <thead>
+          <tr style="text-align: left">
+            <th style="padding: 12px 12px 12px 0; border-bottom: 1px solid #6e2f63; font-weight: 700">Title</th>
+            <th style="padding: 12px; border-bottom: 1px solid #6e2f63; font-weight: 700">Status</th>
+            <th style="padding: 12px; border-bottom: 1px solid #6e2f63; font-weight: 700">Length</th>
+            <th style="padding: 12px; border-bottom: 1px solid #6e2f63; font-weight: 700">Avg Score</th>
+            <th style="padding: 12px; border-bottom: 1px solid #6e2f63; font-weight: 700">Tags</th>
+            <sc-if value="{{ showEmails }}" hint-placeholder-val="{{ false }}">
+              <th style="padding: 12px 0 12px 12px; border-bottom: 1px solid #6e2f63; font-weight: 700">Email</th>
+            </sc-if>
+          </tr>
+        </thead>
+        <tbody>
+          <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+            <tr>
+              <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid #ecdfe8"><a href="#" style="color: #3b3e37; font-size: 16px">{{ r.title }}</a></td>
+              <td style="padding: 12px; border-bottom: 1px solid #ecdfe8"><span style="padding: 2px 11px; border: 1px solid {{ r.color }}; color: {{ r.color }}; border-radius: 999px; font-size: 14px; white-space: nowrap">{{ r.status }}</span></td>
+              <td style="padding: 12px; border-bottom: 1px solid #ecdfe8">{{ r.length }}</td>
+              <td style="padding: 12px; border-bottom: 1px solid #ecdfe8">{{ r.score }}</td>
+              <td style="padding: 12px; border-bottom: 1px solid #ecdfe8"><span style="padding: 2px 10px; border: 1px solid #6e2f63; border-radius: 999px; font-size: 13px">{{ r.tag }}</span></td>
+              <sc-if value="{{ showEmails }}" hint-placeholder-val="{{ false }}">
+                <td style="padding: 12px 0 12px 12px; border-bottom: 1px solid #ecdfe8; color: #5f625a">Not Sent</td>
+              </sc-if>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"viewer":{"editor":"enum","options":["Manager","Team Member"],"default":"Manager"},"emails":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1280}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'All' };
+  }
+  renderVals() {
+    const isManager = (this.props.viewer ?? 'Manager') === 'Manager';
+    const tab = this.state.tab;
+    const emailsOn = this.state.emails ?? this.props.emails ?? false;
+    const COL = { Selected: '#2f6b3a', Waitlisted: '#2d5a8c', 'Not Selected': '#9b4a46', 'Pending Decision': '#a8650c', 'In Review': '#7a6f76', All: '#6e2f63' };
+    const all = [
+      ['Barbershop Quartet', 'Selected', '3:20', '4.0', 'Singing'], ['Card Stacking', 'Not Selected', '5:00', '2.5', 'Solo'],
+      ['Choir Medley', 'Waitlisted', '4:30', '3.5', 'Singing'], ['Folk Duet', 'Waitlisted', '3:15', '3.0', 'Music'],
+      ['Hip-Hop Crew', 'Selected', '3:45', '4.5', 'Dance'], ['Juggling Duo', 'Selected', '2:30', '4.5', 'Group'],
+      ['Kazoo Solo', 'Not Selected', '1:20', '2.0', 'Humor'], ['Magic Tricks', 'Selected', '4:10', '4.0', 'Humor'],
+      ['Piano Ballad', 'Pending Decision', '3:00', '3.5', 'Singing'], ['Tap Dance', 'In Review', '2:40', '', 'Dance'],
+      ['Violin Solo', 'Selected', '2:50', '4.0', 'Music'], ['Yo-Yo Tricks', 'Waitlisted', '2:10', '3.0', 'Solo'],
+    ].sort((a, b) => a[0].localeCompare(b[0]) || Number(b[3] || 0) - Number(a[3] || 0));
+    const undecided = (s) => s === 'Pending Decision' || s === 'In Review';
+    const inTab = (s) => tab === 'All' || s === tab || (tab === 'Not Decided' && undecided(s));
+    const defs = [['All', 214, '#6e2f63'], ['Selected', 31, COL.Selected], ['Waitlisted', 14, COL.Waitlisted], ['Not Selected', 18, COL['Not Selected']], ['Not Decided', 151, '#d1a318']];
+    const tpl = (name, people, preview) => ({ name, people, preview, color: COL[name], border: tab === name ? COL[name] : '#ecdfe8' });
+    return {
+      isManager, isTeam: !isManager,
+      showEmails: isManager && emailsOn,
+      expandedAttr: String(emailsOn),
+      chevron: emailsOn ? 'rotate(180deg)' : 'none',
+      emailState: emailsOn ? '' : 'Not Sent',
+      toggle: () => this.setState({ emails: !emailsOn }),
+      tabs: defs.map(([name, count, color]) => {
+        const on = tab === name;
+        return { name, count, color, on: String(on), border: on ? '#6e2f63' : '#ecdfe8', bg: on ? '#f6eef4' : '#ffffff', pick: () => this.setState({ tab: name }) };
+      }),
+      templates: [
+        tpl('Selected', '48 People', 'Congratulations, {participant_name}! {act_title} has been selected for {project_name}…'),
+        tpl('Waitlisted', '21 People', 'Thank you, {participant_name}. {act_title} is on the waitlist for {project_name}…'),
+        tpl('Not Selected', '28 People', 'Thank you for submitting {act_title} to {project_name}. This year we…'),
+      ],
+      rows: all.filter((r) => inTab(r[1])).map(([title, status, length, score, tag]) => ({ title, status, length, score, tag, color: COL[status] })),
+    };
+  }
+}
+</script>
+</body>
+</html>

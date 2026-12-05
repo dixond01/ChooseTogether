@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import VotePill from '../components/VotePill'
-import ViewSwitch from '../components/ViewSwitch'
 import ConfirmDialog from '../components/ConfirmDialog'
 import {
   formatDuration, loadAccess, loadQueue, one, STATUS_LABELS, STATUSES,
@@ -157,12 +156,7 @@ export default function ReviewList() {
 
   return (
     <main className="page">
-      <div className="page-top">
-        <Link to="/" className="back">← Projects</Link>
-        {access.isManager && (
-          <ViewSwitch projectId={projectId} to="settings" />
-        )}
-      </div>
+      <Link to="/" className="back">← Projects</Link>
       <h1 className="page-title review-title">{projectName}</h1>
       <ConfirmDialog
         open={finished}
@@ -187,6 +181,7 @@ export default function ReviewList() {
             <span className="muted">You’ve voted on all your assignments.</span>
           )
         )}
+        <Link className="textbtn" to={`/projects/${projectId}/results`}>View Results</Link>
         {access.isManager && <AssignButton projectId={projectId} onDone={() => setVersion((v) => v + 1)} />}
       </div>
 

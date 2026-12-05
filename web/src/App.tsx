@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { HashRouter, Link, Navigate, Route, Routes } from 'react-router'
+import { HashRouter, Link, Navigate, Route, Routes, useMatch } from 'react-router'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { supabase } from './lib/supabase'
 import SignIn from './pages/SignIn'
@@ -10,6 +10,10 @@ import AdminRequests from './pages/AdminRequests'
 import PublicForm from './pages/PublicForm'
 import ReviewList from './pages/ReviewList'
 import ReviewDetail, { ReviewQueue } from './pages/ReviewDetail'
+import Results from './pages/Results'
+import Overview from './pages/Overview'
+import Decide from './pages/Decide'
+import ProjectNav, { ProjectHome } from './components/ProjectNav'
 
 import { LOGO_URL } from './lib/format'
 
@@ -28,9 +32,12 @@ export default function App() {
             path="/projects/:projectId/settings/:section?"
             element={<RequireAuth><ProjectSettings /></RequireAuth>}
           />
-          <Route path="/projects/:projectId" element={<Navigate to="review" replace />} />
+          <Route path="/projects/:projectId" element={<RequireAuth><ProjectHome /></RequireAuth>} />
+          <Route path="/projects/:projectId/overview" element={<RequireAuth><Overview /></RequireAuth>} />
           <Route path="/projects/:projectId/review" element={<RequireAuth><ReviewList /></RequireAuth>} />
           <Route path="/projects/:projectId/review/queue" element={<RequireAuth><ReviewQueue /></RequireAuth>} />
+          <Route path="/projects/:projectId/results" element={<RequireAuth><Results /></RequireAuth>} />
+          <Route path="/projects/:projectId/decide/:submissionId" element={<RequireAuth><Decide /></RequireAuth>} />
           <Route
             path="/projects/:projectId/review/:submissionId"
             element={<RequireAuth><ReviewDetail /></RequireAuth>}
@@ -51,6 +58,8 @@ function SignInRoute() {
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
+  const match = useMatch('/projects/:projectId/*')
+  const projectId = match?.params.projectId !== 'new' ? match?.params.projectId : undefined
   if (loading) return <p className="loading">Loading…</p>
   if (!session) return <Navigate to="/sign-in" replace />
   return (
@@ -60,6 +69,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
           <img src={LOGO_URL} alt="" />
           ChooseTogether
         </Link>
+        {projectId && <ProjectNav projectId={projectId} />}
         <span className="who">{session.user.email}</span>
         <button className="textbtn" onClick={() => supabase.auth.signOut()}>Sign Out</button>
       </header>

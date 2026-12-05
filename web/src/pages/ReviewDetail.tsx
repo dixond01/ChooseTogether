@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type MouseEvent, type Ref } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { supabase } from '../lib/supabase'
-import { callFunction } from '../lib/functions'
 import ConfirmDialog from '../components/ConfirmDialog'
+import Player, { type Media } from '../components/Player'
+import History, { type LogRow } from '../components/History'
 import {
   formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
   type Access, type Status, type VoteChoice,
 } from '../lib/review'
 
-type Media = { kind: string; processing_status: string; duration_seconds: number | null }
 type Answer = { label: string; position: number; value: string }
 type Submission = {
   id: string
@@ -44,6 +44,7 @@ type DetailData = {
   access: Access
   sub: Submission
   scoreRequired: boolean
+  log: LogRow[]
   assignments: AssignmentRow[]
   tags: { id: string; name: string }[]
   subTags: SubTag[]
@@ -58,7 +59,7 @@ type DetailData = {
 async function fetchDetail(
   projectId: string, submissionId: string,
 ): Promise<DetailData | { error: string }> {
-  const [access, s, p, a, t, st] = await Promise.all([
+  const [access, s, p, a, t, st, lg] = await Promise.all([
     loadAccess(projectId),
     supabase
       .from('submissions')
@@ -77,6 +78,11 @@ async function fetchDetail(
       .eq('submission_id', submissionId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
     supabase.from('submission_tags').select('tag_id, member_id').eq('submission_id', submissionId).is('discarded_at', null),
+    supabase
+      .from('decision_log')
+      .select('id, from_status, to_status, reason, created_at, changer:project_members!decision_log_changed_by_fkey(email)')
+      .eq('submission_id', submissionId)
+      .order('created_at', { ascending: false }),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   const d = s.data
@@ -87,6 +93,14 @@ async function fetchDetail(
   return {
     access,
     scoreRequired: p.data?.score_required ?? false,
+    log: (lg.data ?? []).map((x) => ({
+      id: x.id,
+      from: x.from_status,
+      to: x.to_status,
+      who: one(x.changer)?.email ?? null,
+      reason: x.reason,
+      at: x.created_at,
+    })),
     sub: {
       id: d.id,
       title: d.act_title,
@@ -178,7 +192,7 @@ function ReviewDetail() {
     )
   }
   if (!data) return <p className="loading">Loading…</p>
-  const { access, sub, scoreRequired, assignments, tags, nextId, prevId, skipId, position } = data
+  const { access, sub, scoreRequired, log, assignments, tags, nextId, prevId, skipId, position } = data
 
   const mine = assignments.find((x) => x.member_id === access.memberId) ?? null
   const myVote = mine?.vote && !mine.vote.discarded_at ? mine.vote : null
@@ -256,6 +270,11 @@ function ReviewDetail() {
         </div>
 
         <aside className="detail-side">
+          {access.isManager && (
+            <Link className="btn" to={`/projects/${projectId}/decide/${sub.id}`} onClick={guard(`/projects/${projectId}/decide/${sub.id}`)}>
+              {isFinal(sub.status) ? 'Change Decision' : 'Decide'}
+            </Link>
+          )}
           {canTag && (
             <ReviewForm
               ref={formRef}
@@ -302,6 +321,7 @@ function ReviewDetail() {
               {assignments.length === 0 ? 'No reviewers assigned yet.' : 'No votes yet.'}
             </p>
           )}
+          {log.length > 0 && <History log={log} />}
         </aside>
       </div>
       <ConfirmDialog
@@ -326,46 +346,6 @@ function ReviewDetail() {
       />
     </main>
   )
-}
-
-function Player({ submissionId, media }: { submissionId: string; media: Media }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const ready = media.processing_status === 'ready'
-
-  useEffect(() => {
-    if (!ready) return
-    let live = true
-    callFunction<{ url: string }>('media-url', { submission_id: submissionId }).then((r) => {
-      if (!live) return
-      if (r.error) setError(r.error)
-      else setUrl(r.url)
-    })
-    return () => {
-      live = false
-    }
-  }, [submissionId, ready])
-
-  if (media.processing_status === 'pending') return <div className="player empty">Processing…</div>
-  if (media.processing_status === 'failed') {
-    return <div className="player empty error">This file couldn’t be converted.</div>
-  }
-  if (error) return <div className="player empty error">{error}</div>
-  if (!url) return <div className="player empty">Loading…</div>
-  const failed = () => setError('This file couldn’t be played.')
-
-  switch (media.kind) {
-    case 'video':
-      return <video className="player" src={url} controls playsInline preload="metadata" onError={failed} />
-    case 'audio':
-      return <audio className="player-audio" src={url} controls preload="metadata" onError={failed} />
-    case 'image':
-      return <img className="player" src={url} alt="" onError={failed} />
-    default:
-      return (
-        <a className="btn" href={url} target="_blank" rel="noreferrer">Open File</a>
-      )
-  }
 }
 
 type ReviewFormProps = {
@@ -587,7 +567,8 @@ type TagEditorProps = {
 function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   if (tags.length === 0) return <p className="muted">This project has no tags yet.</p>
-  const available = tags.filter((t) => !myTags.includes(t.id))
+  // A tag is on the submission once: tags another reviewer added can't be added again.
+  const available = tags.filter((t) => !myTags.includes(t.id) && !otherTagIds.includes(t.id))
   return (
     <div className="fields tag-fields">
       <div className="field tag-edit">

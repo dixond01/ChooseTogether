@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview A, Revised</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Tenor+Sans&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#fff}
+a{color:#6e2f63;text-decoration:none}
+a:hover{filter:brightness(0.97)}
+button{cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'Tenor Sans', sans-serif; color: #3b3e37; background: #ffffff; min-height: 100%">
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 32px; border-bottom: 1px solid #ecdfe8; flex-wrap: wrap; gap: 12px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><circle cx="8" cy="18" r="7" fill="#d1a318"></circle><rect x="13" y="10" width="13" height="13" rx="2" fill="#3b3e37" transform="rotate(-8 19 16)"></rect><path d="M12 2 L20 14 L4 14 Z" fill="#6e2f63"></path></svg>
+      <span style="font-family: Marcellus, serif; font-size: 22px">ChooseTogether</span>
+    </div>
+    <nav style="display: flex; gap: 28px; font-size: 15px">
+      <a href="#" style="color: #6e2f63; border-bottom: 2px solid #6e2f63; padding-bottom: 4px">Overview</a>
+      <a href="#" style="color: #3b3e37">Submissions</a>
+      <a href="#" style="color: #3b3e37">Results</a>
+      <a href="#" style="color: #3b3e37">Settings</a>
+    </nav>
+  </header>
+
+  <main style="max-width: 1180px; margin: 0 auto; padding: 48px 40px 64px; display: flex; flex-direction: column; gap: 48px">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+      <h1 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; font-size: 56px; line-height: 1.05">Talent Show 2026</h1>
+      <div style="display: flex; gap: 14px; flex-wrap: wrap">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 12px 18px; border: 1px solid #ecdfe8; border-radius: 10px">
+          <span style="width: 10px; height: 10px; border-radius: 50%; background: #2f6b3a"></span>
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 19px">Form Open</span>
+            <span style="font-size: 14px; color: #5f625a">Closes Sat, Dec 12</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: baseline; gap: 10px; padding: 12px 18px; border: 1px solid #ecdfe8; border-radius: 10px">
+          <span style="font-family: Marcellus, serif; font-size: 34px; line-height: 1">214</span>
+          <span style="font-size: 17px">Submissions</span>
+        </div>
+      </div>
+    </div>
+
+    <section style="display: flex; flex-direction: column">
+      <h2 style="margin: 0 0 14px; font-family: Marcellus, serif; font-weight: 400; font-size: 30px">Up Next</h2>
+      <div style="display: flex; flex-direction: column; gap: 4px; padding: 22px 24px; background: #f6eef4; border-radius: 10px">
+        <div style="display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+          <span style="font-family: Marcellus, serif; font-size: 44px; color: #6e2f63; min-width: 64px">12</span>
+          <span style="font-size: 20px; flex: 1 1 280px">Acts Where Reviewers Disagree</span>
+          <a href="#" style="background: #ffffff; border: 1px solid #6e2f63; color: #6e2f63; padding: 10px 18px; border-radius: 10px; font-size: 15px">Decide One by One</a>
+        </div>
+        <sc-for list="{{ acts }}" as="a" hint-placeholder-count="2">
+          <article style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 18px 20px; background: #ffffff; border-radius: 10px">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+              <div style="display: flex; align-items: baseline; gap: 14px">
+                <span style="font-size: 20px">{{ a.title }}</span>
+                <span style="font-size: 15px; color: #5f625a">{{ a.length }}</span>
+              </div>
+              <a href="#" style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: #f6eef4; color: #6e2f63; font-size: 14px">
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1 L11 6 L2 11 Z" fill="#6e2f63"></path></svg>
+                Watch and Decide
+              </a>
+            </div>
+            <div style="display: flex; flex-direction: column">
+              <sc-for list="{{ a.votes }}" as="v" hint-placeholder-count="2">
+                <div style="display: grid; grid-template-columns: 130px 130px 48px minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 9px 0; border-top: 1px solid #ecdfe8; font-size: 15px">
+                  <span style="color: #5f625a">{{ v.who }}</span>
+                  <span style="color: {{ v.color }}">{{ v.choice }}</span>
+                  <span>{{ v.score }}</span>
+                  <span style="color: #5f625a">{{ v.note }}</span>
+                </div>
+              </sc-for>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap">
+              <sc-for list="{{ a.choices }}" as="c" hint-placeholder-count="3">
+                <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid {{ c.color }}; color: {{ c.text }}; background: {{ c.bg }}; min-height: 40px">{{ c.label }}</button>
+              </sc-for>
+            </div>
+            <sc-if value="{{ a.open }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 4px">
+                <label for="reason-{{ a.key }}" style="font-weight: 700; font-size: 15px">Reason (Optional)</label>
+                <textarea id="reason-{{ a.key }}" rows="2" style="font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid #6e2f63; border-radius: 10px; resize: vertical; max-width: 680px"></textarea>
+                <div style="display: flex; gap: 18px; align-items: center">
+                  <button type="button" onClick="{{ a.cancel }}" style="font: inherit; font-size: 15px; padding: 10px 20px; border-radius: 10px; border: 0; background: #6e2f63; color: #ffffff; min-height: 44px">Save Decision</button>
+                  <button type="button" onClick="{{ a.cancel }}" style="font: inherit; font-size: 15px; border: 0; background: none; color: #6e2f63; padding: 0">Cancel</button>
+                </div>
+              </div>
+            </sc-if>
+          </article>
+        </sc-for>
+        <a href="#" style="margin-top: 14px; padding: 12px; text-align: center; border: 1px dashed #6e2f63; border-radius: 10px; font-size: 15px; background: rgba(255,255,255,0.5)">Show 10 More</a>
+      </div>
+      <div style="display: flex; align-items: center; gap: 24px; padding: 18px 24px; border-bottom: 1px solid #ecdfe8; flex-wrap: wrap">
+        <span style="font-family: Marcellus, serif; font-size: 32px; min-width: 64px">18</span>
+        <span style="font-size: 18px; flex: 1 1 280px">New Submissions Not Assigned</span>
+        <a href="#" style="background: #ffffff; border: 1px solid #6e2f63; color: #6e2f63; padding: 10px 18px; border-radius: 10px; font-size: 15px">Assign Reviewers</a>
+      </div>
+      <div style="display: flex; align-items: center; gap: 24px; padding: 18px 24px; border-bottom: 1px solid #ecdfe8; flex-wrap: wrap">
+        <span style="font-family: Marcellus, serif; font-size: 32px; min-width: 64px">47</span>
+        <span style="font-size: 18px; flex: 1 1 280px">Reviews Still Open</span>
+        <a href="#reviewers" style="background: #ffffff; border: 1px solid #6e2f63; color: #6e2f63; padding: 10px 18px; border-radius: 10px; font-size: 15px">See Reviewer Progress</a>
+      </div>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 48px">
+      <section style="display: flex; flex-direction: column; gap: 16px">
+        <sc-if value="{{ isShow }}" hint-placeholder-val="{{ true }}">
+          <h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; font-size: 30px">Show Time</h2>
+          <div style="display: flex; align-items: baseline; gap: 10px">
+            <span style="font-family: Marcellus, serif; font-size: 64px; line-height: 1">84</span>
+            <span style="font-size: 22px; color: #5f625a">/ 90 min</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ notShow }}" hint-placeholder-val="{{ false }}">
+          <h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; font-size: 30px">Selected</h2>
+          <div style="display: flex; align-items: baseline; gap: 10px">
+            <span style="font-family: Marcellus, serif; font-size: 64px; line-height: 1">31</span>
+            <span style="font-size: 22px; color: #5f625a">/ 40</span>
+          </div>
+        </sc-if>
+        <div style="height: 14px; border-radius: 999px; overflow: hidden; background: #f6eef4; border: 1px solid #ecdfe8">
+          <div style="width: {{ fill }}; height: 100%; background: #6e2f63"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 15px; color: #5f625a; flex-wrap: wrap; gap: 8px">
+          <span>{{ leftLabel }}</span>
+          <span>{{ rightLabel }}</span>
+        </div>
+      </section>
+
+      <section style="display: flex; flex-direction: column; gap: 10px; font-size: 17px">
+        <h2 style="margin: 0 0 6px; font-family: Marcellus, serif; font-weight: 400; font-size: 30px">Decisions</h2>
+        <sc-for list="{{ decisions }}" as="d" hint-placeholder-count="3">
+          <a href="#" style="display: flex; align-items: center; gap: 14px; padding: 12px 16px; border: 1px solid #ecdfe8; border-radius: 10px; color: #3b3e37; background: #ffffff">
+            <span style="width: 10px; height: 10px; border-radius: 50%; background: {{ d.color }}"></span>
+            <span style="flex: 1">{{ d.label }}</span>
+            <span style="font-family: Marcellus, serif; font-size: 24px">{{ d.count }}</span>
+            <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M2 2 L8 7 L2 12" fill="none" stroke="#6e2f63" stroke-width="1.6"></path></svg>
+          </a>
+        </sc-for>
+        <a href="#" style="display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: #f8f1f6; color: #5f625a">
+          <span style="flex: 1">Not Decided Yet</span>
+          <span style="font-family: Marcellus, serif; font-size: 24px; color: #3b3e37">151</span>
+          <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M2 2 L8 7 L2 12" fill="none" stroke="#6e2f63" stroke-width="1.6"></path></svg>
+        </a>
+      </section>
+    </div>
+
+    <section id="reviewers" style="display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0 0 10px; font-family: Marcellus, serif; font-weight: 400; font-size: 30px">Reviewer Progress</h2>
+      <sc-for list="{{ reviewers }}" as="r" hint-placeholder-count="5">
+        <div style="display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) 80px; align-items: center; gap: 20px; padding: 10px 0; border-bottom: 1px solid #ecdfe8; font-size: 15px">
+          <span>{{ r.name }}</span>
+          <div style="height: 8px; border-radius: 999px; background: #f6eef4; overflow: hidden"><div style="height: 100%; background: #6e2f63; width: {{ r.pct }}"></div></div>
+          <span style="color: #5f625a; text-align: right">{{ r.done }}</span>
+        </div>
+      </sc-for>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"isShow":{"editor":"boolean","default":true},"$preview":{"width":1280,"height":1820}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: { piano: 'Selected' } };
+  }
+  renderVals() {
+    const isShow = this.props.isShow ?? true;
+    const picked = this.state.picked || {};
+    const C = { Selected: '#2f6b3a', Waitlisted: '#2d5a8c', Maybe: '#a8650c', 'Not Selected': '#9b4a46' };
+    const v = (who, choice, score, note) => ({ who, choice, score, note, color: C[choice] });
+    const set = (key, val) => () => this.setState({ picked: { ...picked, [key]: val } });
+    const act = (key, title, length, votes) => ({
+      key, title, length, votes,
+      open: !!picked[key],
+      cancel: set(key, null),
+      choices: [['Select', 'Selected'], ['Waitlist', 'Waitlisted'], ['Not Selected', 'Not Selected']].map(([label, s]) => {
+        const on = picked[key] === s;
+        return { label, on: String(on), color: C[s], text: on ? '#ffffff' : C[s], bg: on ? C[s] : '#ffffff', pick: set(key, s) };
+      }),
+    });
+    const rows = [['Jordan Lee', 41, 44], ['Priya Shah', 38, 44], ['Sam Ortiz', 30, 43], ['Avery Kim', 22, 43], ['Morgan Diaz', 9, 43]];
+    return {
+      isShow,
+      notShow: !isShow,
+      fill: isShow ? '93%' : '78%',
+      leftLabel: isShow ? '31 Selected Acts' : '14 Waitlisted',
+      rightLabel: isShow ? '6 min Open' : '9 Open',
+      acts: [
+        act('piano', 'Piano Ballad', '3:00', [
+          v('Jordan Lee', 'Selected', '4/5', 'Strong vocals, could trim the intro'),
+          v('Priya Shah', 'Waitlisted', '3/5', 'Lovely, but close to two other ballads'),
+        ]),
+        act('standup', 'Stand-Up Set', '3:30', [
+          v('Sam Ortiz', 'Maybe', '3/5', 'Funny, one joke may not suit kids'),
+          v('Avery Kim', 'Selected', '4/5', 'Crowd-pleaser'),
+        ]),
+      ],
+      decisions: [['Selected', 31, C.Selected], ['Waitlisted', 14, C.Waitlisted], ['Not Selected', 18, C['Not Selected']]]
+        .map(([label, count, color]) => ({ label, count, color })),
+      reviewers: rows.map(([name, d, t]) => ({ name, pct: Math.round(d / t * 100) + '%', done: d + ' / ' + t })),
+    };
+  }
+}
+</script>
+</body>
+</html>
