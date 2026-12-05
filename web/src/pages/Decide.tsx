@@ -348,7 +348,7 @@ function Decide() {
         <IfSelected act={acts.find((x) => x.id === sub.id)!} acts={acts} targetSeconds={targetSeconds} decideUrl={decideUrl} />
       </section>
 
-      {log.length > 0 && <History log={log} />}
+      {log.length > 0 && <History log={log} collapsible />}
     </main>
   )
 }
