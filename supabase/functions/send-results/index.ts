@@ -1,7 +1,11 @@
 // Send Results Edge Function: a manager emails every participant the result
 // for their act, using the project's template for its final status.
 //
-// POST { projectId }
+// POST { projectId }                       results to everyone not yet emailed
+// POST { projectId, followUp: true, submissionId? }
+//                                          follow-ups: the new result to everyone
+//                                          whose last email named a different
+//                                          status (one act, or all flagged acts)
 // Returns { sent, failed, remaining, quotaReached, error? }:
 //   sent       emails the service accepted in this run
 //   failed     emails it refused in this run (logged with the reason)
@@ -15,6 +19,8 @@
 //   - One email per distinct address per act, named for everyone on the act
 //     who uses that address. Someone in two acts gets two emails.
 //   - Every attempt is a row in email_log.
+//   - A follow-up uses the template for the act's new status, with "Update:"
+//     on the subject and a line saying it replaces the earlier email.
 import { adminClient, getCaller, json, readJson } from '../_shared/http.ts'
 import { BATCH_SIZE, escapeHtml, layout, sendEmailBatch } from '../_shared/email.ts'
 
@@ -31,6 +37,16 @@ type Recipient = {
 function joinNames(names: string[]) {
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+// Puts the follow-up line after the greeting ("Hi Ann,"), or first if the
+// email has no greeting paragraph.
+function addUpdateLine(text: string, line: string) {
+  const [first, ...rest] = text.split(/\n{2,}/)
+  if (rest.length > 0 && /^\s*(hi|hello|dear)\b/i.test(first) && first.length < 120) {
+    return [first, line, ...rest].join('\n\n')
+  }
+  return `${line}\n\n${text}`
 }
 
 function fill(template: string, values: Record<string, string>) {
@@ -56,12 +72,18 @@ Deno.serve(async (req) => {
   const { asCaller } = caller
   const admin = adminClient()
 
-  const body = await readJson<{ projectId?: unknown }>(req)
+  const body = await readJson<{ projectId?: unknown; followUp?: unknown; submissionId?: unknown }>(req)
   const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
   if (!projectId) return json(400, { error: 'Missing project.' })
+  const followUp = body?.followUp === true
+  const onlyAct = typeof body?.submissionId === 'string' ? body.submissionId : null
+  const kind = followUp ? 'follow_up' : 'results'
 
   // --- Permission, readiness and the send lock (as the caller) -------------
-  const { data: senderId, error: beginError } = await asCaller.rpc('begin_results_send', { p_project_id: projectId })
+  const { data: senderId, error: beginError } = await asCaller.rpc(
+    followUp ? 'begin_follow_up_send' : 'begin_results_send',
+    { p_project_id: projectId },
+  )
   if (beginError) {
     const status = beginError.code === '42501' ? 403 : 409
     return json(status, { error: beginError.message })
@@ -90,8 +112,19 @@ Deno.serve(async (req) => {
         .eq('kind', 'results')
         .eq('delivery_status', 'sent'),
     ])
-    const firstError = proj.error ?? owner.error ?? tpls.error ?? subs.error ?? log.error
+    // Follow-ups: who needs one (as the caller, so is_manager() applies).
+    const needed = followUp
+      ? await asCaller.rpc('follow_ups_needed', { p_project_id: projectId })
+      : { data: [], error: null }
+    const firstError = proj.error ?? owner.error ?? tpls.error ?? subs.error ?? log.error ?? needed.error
     if (firstError) throw new Error(firstError.message)
+    // "act|email" -> the status their last email named.
+    const needsFollowUp = new Map<string, string>(
+      (needed.data ?? [])
+        .filter((n: { submission_id: string }) => !onlyAct || n.submission_id === onlyAct)
+        .map((n: { submission_id: string; recipient_email: string; status_sent: string }) =>
+          [`${n.submission_id}|${n.recipient_email}`, n.status_sent] as [string, string]),
+    )
 
     const projectName = proj.data.name
     const organizerEmail = owner.data.email as string
@@ -111,7 +144,7 @@ Deno.serve(async (req) => {
         byEmail.set(email, [...(byEmail.get(email) ?? []), p.name])
       }
       for (const [email, names] of byEmail) {
-        if (alreadySent.has(`${s.id}|${email}`)) continue
+        if (followUp ? !needsFollowUp.has(`${s.id}|${email}`) : alreadySent.has(`${s.id}|${email}`)) continue
         recipients.push({ submissionId: s.id, status: s.status as Final, email, names, actTitle: s.act_title })
       }
     }
@@ -131,16 +164,22 @@ Deno.serve(async (req) => {
           project_name: projectName,
           organizer_email: organizerEmail,
         }
-        const subject = fill(t.subject, values)
-        const text = fill(t.body, values)
+        const subject = (followUp ? 'Update: ' : '') + fill(t.subject, values)
+        const body = followUp
+          ? addUpdateLine(t.body, 'This replaces our earlier email about "{act_title}".')
+          : t.body
+        const text = fill(body, values)
         return { to: [r.email], subject, text, html: layout(toHtml(text)), replyTo: organizerEmail }
       })
-      const key = `results-${projectId}-${day}-${await sha256(chunk.map((r) => `${r.submissionId}|${r.email}`).join(','))}`
+      // A follow-up's key includes the change, so a later change the same
+      // day can still be sent.
+      const change = (r: Recipient) => (followUp ? `|${needsFollowUp.get(`${r.submissionId}|${r.email}`)}>${r.status}` : '')
+      const key = `${kind}-${projectId}-${day}-${await sha256(chunk.map((r) => `${r.submissionId}|${r.email}${change(r)}`).join(','))}`
       const result = await sendEmailBatch(emails, key)
 
       const rows = chunk.map((r, j) => ({
         submission_id: r.submissionId,
-        kind: 'results' as const,
+        kind,
         recipient_email: r.email,
         status_sent: r.status,
         subject: emails[j].subject,
@@ -169,7 +208,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     stopError = e instanceof Error ? e.message : String(e)
   } finally {
-    await admin.rpc('end_results_send', { p_project_id: projectId, p_any_sent: sent > 0 })
+    await admin.rpc('end_results_send', { p_project_id: projectId, p_any_sent: !followUp && sent > 0 })
   }
 
   return json(stopError && sent === 0 ? 502 : 200, { sent, failed, remaining, quotaReached, error: stopError })

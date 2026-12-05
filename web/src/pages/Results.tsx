@@ -18,6 +18,8 @@ type Act = {
   // Result emails (managers only; zeros for others): distinct participant
   // emails, how many have a sent email, how many only failed.
   mail: { recipients: number; sent: number; failed: number }
+  // People whose last email named a different status (managers only).
+  followUps: number
 }
 type Template = { status: Final; subject: string; body: string }
 type ResultsData = {
@@ -73,11 +75,16 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
 
   // Who has been emailed is manager-only; only ask for managers.
   const mail = new Map<string, Act['mail']>()
+  const followUps = new Map<string, number>()
   let mailError: string | null = null
   if (isManager) {
-    const e = await supabase.rpc('results_email_status', { p_project_id: projectId })
-    if (e.error) mailError = e.error.message
+    const [e, f] = await Promise.all([
+      supabase.rpc('results_email_status', { p_project_id: projectId }),
+      supabase.rpc('follow_ups_needed', { p_project_id: projectId }),
+    ])
+    mailError = e.error?.message ?? f.error?.message ?? null
     for (const x of e.data ?? []) mail.set(x.submission_id, { recipients: x.recipients, sent: x.sent, failed: x.failed })
+    for (const x of f.data ?? []) followUps.set(x.submission_id, (followUps.get(x.submission_id) ?? 0) + 1)
   }
 
   type Vote = { score: number | null; discarded_at: string | null }
@@ -102,6 +109,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
         score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
         tags,
         mail: mail.get(x.id) ?? { recipients: 0, sent: 0, failed: 0 },
+        followUps: followUps.get(x.id) ?? 0,
       }
     }),
   }
@@ -114,7 +122,9 @@ const minutes = (seconds: number) => Math.round(seconds / 60)
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'People'}`
 
 // The Email column for one act.
-function mailLabel(m: Act['mail']) {
+function mailLabel(a: Act) {
+  const m = a.mail
+  if (a.followUps > 0 && isFinal(a.status)) return 'Follow-Up Needed'
   if (m.recipients > 0 && m.sent === m.recipients) return 'Sent'
   if (m.sent > 0) return `${m.sent} of ${m.recipients} Sent`
   if (m.failed > 0) return 'Failed'
@@ -147,17 +157,19 @@ export default function Results() {
   const [error, setError] = useState<string | null>(null)
   const [emailsOpen, setEmailsOpen] = useState(false)
   const [confirmSend, setConfirmSend] = useState(false)
+  const [confirmFollowUps, setConfirmFollowUps] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendResult, setSendResult] = useState<{ ok: boolean; text: string } | null>(null)
   // Bumped to reload after sending.
   const [version, setVersion] = useState(0)
 
-  async function send() {
+  async function send(followUp: boolean) {
     setConfirmSend(false)
+    setConfirmFollowUps(false)
     setSending(true)
     setSendResult(null)
     const r = await callFunction<{ sent?: number; failed?: number; remaining?: number; quotaReached?: boolean }>(
-      'send-results', { projectId })
+      'send-results', followUp ? { projectId, followUp: true } : { projectId })
     setSending(false)
     const emails = (n: number) => `${n} ${n === 1 ? 'email' : 'emails'}`
     const sent = r.sent ?? 0
@@ -210,6 +222,13 @@ export default function Results() {
   const remaining = totals.recipients - totals.sent
   const allSent = !data.mailError && totals.recipients > 0 && remaining === 0
   const sentLabel = allSent ? 'Sent' : totals.sent > 0 ? `${totals.sent} of ${totals.recipients} Sent` : 'Not Sent'
+  // Decided acts whose result changed after it was emailed.
+  const changedActs = data.acts.filter((a) => a.followUps > 0 && isFinal(a.status))
+  const followUpPeople = changedActs.reduce((n, a) => n + a.followUps, 0)
+  const followUpsByStatus = FINALS.map((st) => [
+    st,
+    changedActs.filter((a) => a.status === st).reduce((n, a) => n + a.followUps, 0),
+  ] as const).filter(([, n]) => n > 0)
   // Still to send, per final status (for the confirmation).
   const toSend = FINALS.map((st) => [
     st,
@@ -260,7 +279,14 @@ export default function Results() {
                 <path d="M1 1.5 L8 7 L15 1.5" />
               </svg>
               <span className="res-emails-title">Result Email Templates</span>
-              {!emailsOpen && <span className="muted">{sentLabel}</span>}
+              {!emailsOpen && (changedActs.length > 0 ? (
+                <span className="res-send-wait">
+                  <span className="dot dot-gold" />
+                  {changedActs.length} {changedActs.length === 1 ? 'Follow-Up' : 'Follow-Ups'} Needed
+                </span>
+              ) : (
+                <span className="muted">{sentLabel}</span>
+              ))}
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className={`res-caret${emailsOpen ? ' open' : ''}`}>
                 <path d="M3 6 L8 11 L13 6" />
               </svg>
@@ -298,6 +324,22 @@ export default function Results() {
                   </>
                 )}
               </div>
+              {changedActs.length > 0 && (
+                <div className="res-send">
+                  <span className="res-send-wait">
+                    <span className="dot dot-gold" />
+                    {changedActs.length} {changedActs.length === 1 ? 'Act' : 'Acts'} Changed Since Emailed
+                  </span>
+                  <button
+                    type="button"
+                    className={allSent ? 'btn' : 'btn secondary'}
+                    disabled={sending}
+                    onClick={() => setConfirmFollowUps(true)}
+                  >
+                    {sending ? 'Sending…' : `Send Follow-Ups (${followUpPeople})`}
+                  </button>
+                </div>
+              )}
               <div className="res-templates">
                 {FINALS.map((st) => {
                   const tpl = data.templates.find((x) => x.status === st)
@@ -328,7 +370,7 @@ export default function Results() {
         title={`Email ${people(remaining)}?`}
         onClose={() => setConfirmSend(false)}
         actions={[
-          { label: 'Send Emails', kind: 'primary', onClick: send },
+          { label: 'Send Emails', kind: 'primary', onClick: () => send(false) },
           { label: 'Cancel', kind: 'text', onClick: () => setConfirmSend(false) },
         ]}
       >
@@ -336,6 +378,26 @@ export default function Results() {
           {toSend.map(([st, n]) => (
             <Fragment key={st}>
               <dt>{STATUS_LABELS[st]}</dt>
+              <dd>{people(n)}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        <p className="warn">Emails can't be taken back once sent.</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmFollowUps}
+        title={`Email ${people(followUpPeople)}?`}
+        onClose={() => setConfirmFollowUps(false)}
+        actions={[
+          { label: 'Send Follow-Ups', kind: 'primary', onClick: () => send(true) },
+          { label: 'Cancel', kind: 'text', onClick: () => setConfirmFollowUps(false) },
+        ]}
+      >
+        <dl className="change-list">
+          {followUpsByStatus.map(([st, n]) => (
+            <Fragment key={st}>
+              <dt>Now {STATUS_LABELS[st]}</dt>
               <dd>{people(n)}</dd>
             </Fragment>
           ))}
@@ -388,7 +450,7 @@ export default function Results() {
                 </td>
                 {showEmails && (
                   <td className={a.mail.failed > 0 && a.mail.sent < a.mail.recipients ? 'error' : 'muted'}>
-                    {isFinal(a.status) || a.mail.sent > 0 ? mailLabel(a.mail) : ''}
+                    {isFinal(a.status) || a.mail.sent > 0 ? mailLabel(a) : ''}
                   </td>
                 )}
               </tr>
@@ -407,6 +469,7 @@ type LogEntry = {
   to: string
   act: string
   status: Final
+  followUp: boolean
   ok: boolean
   error: string | null
   by: string | null
@@ -423,7 +486,7 @@ function EmailLog({ projectId, version }: { projectId: string; version: number }
     let live = true
     supabase
       .from('email_log')
-      .select(`id, sent_at, recipient_email, status_sent, delivery_status, error,
+      .select(`id, sent_at, kind, recipient_email, status_sent, delivery_status, error,
                submissions!inner(project_id, act_title),
                sender:project_members!email_log_sent_by_fkey(email)`)
       .eq('submissions.project_id', projectId)
@@ -437,6 +500,7 @@ function EmailLog({ projectId, version }: { projectId: string; version: number }
           to: x.recipient_email,
           act: one(x.submissions)?.act_title ?? '',
           status: x.status_sent as Final,
+          followUp: x.kind === 'follow_up',
           ok: x.delivery_status === 'sent',
           error: x.error,
           by: one(x.sender)?.email ?? null,
@@ -478,7 +542,7 @@ function EmailLog({ projectId, version }: { projectId: string; version: number }
                     <td className="nowrap">{formatShortDate(r.at)}</td>
                     <td>{r.to}</td>
                     <td>{r.act}</td>
-                    <td>{STATUS_LABELS[r.status]}</td>
+                    <td>{STATUS_LABELS[r.status]}{r.followUp && <span className="muted"> · Follow-Up</span>}</td>
                     <td className={r.ok ? '' : 'error'}>
                       {r.ok ? 'Sent' : 'Failed'}
                       {r.error && <span className="email-log-error">{r.error}</span>}

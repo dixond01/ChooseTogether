@@ -18,6 +18,9 @@
 
 ## Follow-ups
 - If a final status changes after results are sent, flag the act. A manager can then send it a follow-up email.
+- The flag is derived, not stored: someone needs a follow-up when their latest sent email about the act names a different status than it has now. Changing back clears it.
+- A follow-up uses the template for the new status, with "Update:" before the subject and a line after the greeting saying it replaces the earlier email.
+- Send one act's follow-up from its decision page, or all of them from Results (**Send Follow-Ups**). Reopened acts wait until they're decided again.
 
 ## Email log
 - Every email attempted is a row: submission, recipient, status emailed, subject and body as sent, sent at, sent by, the service's message id, outcome (sent or failed) and any error.
