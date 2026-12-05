@@ -4,8 +4,9 @@ import { supabase } from '../lib/supabase'
 import ConfirmDialog from '../components/ConfirmDialog'
 import Player, { type Media } from '../components/Player'
 import History, { type LogRow } from '../components/History'
+import ReviewerDialog from '../components/ReviewerDialog'
 import {
-  formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
+  formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, loadReviewerChanges, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
   type Access, type Status, type VoteChoice,
 } from '../lib/review'
 
@@ -20,7 +21,7 @@ type Submission = {
   media: Media | null
 }
 type Vote = { choice: VoteChoice; score: number | null; notes: string | null; discarded_at: string | null }
-type AssignmentRow = { id: string; member_id: string; email: string; vote: Vote | null }
+type AssignmentRow = { id: string; member_id: string; email: string; left: boolean; vote: Vote | null }
 type SubTag = { tag_id: string; member_id: string }
 
 // Queue mode: /review/queue sends the reviewer to their next unvoted submission.
@@ -44,6 +45,8 @@ type DetailData = {
   access: Access
   sub: Submission
   scoreRequired: boolean
+  // How many reviewers each act should have.
+  wanted: number
   log: LogRow[]
   assignments: AssignmentRow[]
   tags: { id: string; name: string }[]
@@ -59,7 +62,7 @@ type DetailData = {
 async function fetchDetail(
   projectId: string, submissionId: string,
 ): Promise<DetailData | { error: string }> {
-  const [access, s, p, a, t, st, lg] = await Promise.all([
+  const [access, s, p, a, t, st, lg, swaps] = await Promise.all([
     loadAccess(projectId),
     supabase
       .from('submissions')
@@ -71,10 +74,10 @@ async function fetchDetail(
       .eq('id', submissionId)
       .eq('project_id', projectId)
       .maybeSingle(),
-    supabase.from('projects').select('score_required').eq('id', projectId).maybeSingle(),
+    supabase.from('projects').select('score_required, reviewers_per_submission').eq('id', projectId).maybeSingle(),
     supabase
       .from('assignments')
-      .select('id, member_id, member:project_members!assignments_member_id_fkey(email), votes(choice, score, notes, discarded_at)')
+      .select('id, member_id, member:project_members!assignments_member_id_fkey(email, revoked_at), votes(choice, score, notes, discarded_at)')
       .eq('submission_id', submissionId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
     supabase.from('submission_tags').select('tag_id, member_id').eq('submission_id', submissionId).is('discarded_at', null),
@@ -83,6 +86,7 @@ async function fetchDetail(
       .select('id, from_status, to_status, reason, created_at, changer:project_members!decision_log_changed_by_fkey(email)')
       .eq('submission_id', submissionId)
       .order('created_at', { ascending: false }),
+    loadReviewerChanges(submissionId),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   const d = s.data
@@ -93,14 +97,18 @@ async function fetchDetail(
   return {
     access,
     scoreRequired: p.data?.score_required ?? false,
-    log: (lg.data ?? []).map((x) => ({
-      id: x.id,
-      from: x.from_status,
-      to: x.to_status,
-      who: one(x.changer)?.email ?? null,
-      reason: x.reason,
-      at: x.created_at,
-    })),
+    wanted: p.data?.reviewers_per_submission ?? 0,
+    log: [
+      ...(lg.data ?? []).map((x): LogRow => ({
+        id: x.id,
+        from: x.from_status,
+        to: x.to_status,
+        who: one(x.changer)?.email ?? null,
+        reason: x.reason,
+        at: x.created_at,
+      })),
+      ...swaps,
+    ].sort((x, y) => y.at.localeCompare(x.at)),
     sub: {
       id: d.id,
       title: d.act_title,
@@ -123,6 +131,7 @@ async function fetchDetail(
       id: x.id,
       member_id: x.member_id,
       email: one(x.member)?.email ?? '',
+      left: !!one(x.member)?.revoked_at,
       vote: one(x.votes),
     })),
     tags: t.data ?? [],
@@ -154,6 +163,10 @@ function ReviewDetail() {
   // Bumped to reload after saving a vote outside the queue.
   const [version, setVersion] = useState(0)
   const formRef = useRef<ReviewFormHandle>(null)
+  // Managers: the Change Reviewers list is open, and who is being swapped.
+  const [changing, setChanging] = useState(false)
+  // The Swap/Add dialog: replacing a reviewer, or adding one (replacing null).
+  const [dialog, setDialog] = useState<{ replacing: AssignmentRow | null } | null>(null)
   // Where the reviewer tried to go with unsaved changes (shows the dialog).
   const [leaving, setLeaving] = useState<{ url: string; stop: boolean; canSave: boolean } | null>(null)
 
@@ -197,8 +210,16 @@ function ReviewDetail() {
   const mine = assignments.find((x) => x.member_id === access.memberId) ?? null
   const myVote = mine?.vote && !mine.vote.discarded_at ? mine.vote : null
   // RLS returns other votes only to managers and to reviewers who have voted.
-  const otherVotes = assignments.filter((x) => x.id !== mine?.id && x.vote && !x.vote.discarded_at)
+  // A manager who is also reviewing this act sees them only after voting too.
+  const otherVotes = mine && !myVote
+    ? []
+    : assignments.filter((x) => x.id !== mine?.id && x.vote && !x.vote.discarded_at)
   const canTag = !!access.memberId && (access.isManager || !!mine)
+  // Everyone on the act. A reviewer who left the team without voting no
+  // longer counts, so the act is short until someone replaces them.
+  const voted = (x: AssignmentRow) => !!x.vote && !x.vote.discarded_at
+  const reviewers = [...assignments].sort((x, y) => x.email.localeCompare(y.email))
+  const counting = reviewers.filter((x) => !x.left || voted(x)).length
   const combinedTagIds = [...new Set(data.subTags.map((x) => x.tag_id))]
   const myTagIds = data.subTags.filter((x) => x.member_id === access.memberId).map((x) => x.tag_id)
   const otherTagIds = [...new Set(
@@ -280,9 +301,36 @@ function ReviewDetail() {
 
         <aside className="detail-side">
           {access.isManager && (
-            <Link className="btn" to={`/projects/${projectId}/decide/${sub.id}`} onClick={guard(`/projects/${projectId}/decide/${sub.id}`)}>
-              {isFinal(sub.status) ? 'Change Decision' : 'Decide'}
-            </Link>
+            <div className="manager-actions">
+              <Link className="btn" to={`/projects/${projectId}/decide/${sub.id}`} onClick={guard(`/projects/${projectId}/decide/${sub.id}`)}>
+                {isFinal(sub.status) ? 'Change Decision' : 'Decide'}
+              </Link>
+              {!isFinal(sub.status) && !changing && (
+                <button type="button" className="textbtn" onClick={() => setChanging(true)}>Change Reviewers</button>
+              )}
+            </div>
+          )}
+          {access.isManager && changing && !isFinal(sub.status) && (
+            <section className="change-reviewers">
+              <h2 className="subhead">
+                Reviewers <span className={`reviewer-count${counting < data.wanted ? ' short' : ''}`}>{counting} of {data.wanted}</span>
+              </h2>
+              {reviewers.length > 0 && (
+                <ul>
+                  {reviewers.map((x) => (
+                    <li key={x.id}>
+                      <span className="vote-who">{x.email}</span>
+                      <span className="muted">{voted(x) ? 'Voted' : x.left ? 'Left the Team' : 'Not Voted'}</span>
+                      <button type="button" className="textbtn" onClick={() => setDialog({ replacing: x })}>Swap</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="row">
+                <button type="button" className="textbtn" onClick={() => setDialog({ replacing: null })}>Add Reviewer</button>
+                <button type="button" className="textbtn" onClick={() => setChanging(false)}>Done</button>
+              </div>
+            </section>
           )}
           {canTag && (
             <ReviewForm
@@ -333,6 +381,21 @@ function ReviewDetail() {
           {log.length > 0 && <History log={log} />}
         </aside>
       </div>
+      {dialog && (
+        <ReviewerDialog
+          submissionId={sub.id}
+          replacing={dialog.replacing && {
+            id: dialog.replacing.id,
+            email: dialog.replacing.email,
+            voted: voted(dialog.replacing),
+          }}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null)
+            setVersion((v) => v + 1)
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!leaving}
         title={leaving?.stop ? 'Save Your Changes Before Stopping?' : 'Save Your Changes Before Leaving?'}
@@ -406,30 +469,36 @@ function ReviewForm({
   const complete = !assignmentId || (choice !== null && (!scoreRequired || score !== null))
   const [confirming, setConfirming] = useState(false)
 
+  // A failed save: if a manager took this reviewer off the act meanwhile,
+  // say so instead of showing the database error.
+  async function fail(message: string): Promise<false> {
+    if (assignmentId) {
+      const { data } = await supabase.from('assignments').select('id').eq('id', assignmentId).maybeSingle()
+      if (!data) message = "You're no longer reviewing this act, so your changes weren't saved."
+    }
+    setSaving(false)
+    setError(message)
+    return false
+  }
+
   // Writes the vote and tag changes. Returns false (with the error shown) on failure.
   async function save(): Promise<boolean> {
     setSaving(true)
     setError(null)
     if (voteDirty && choice) {
       const values = { choice, score, notes: notes.trim() || null }
-      const { error } = existing
-        ? await supabase.from('votes').update(values).eq('assignment_id', assignmentId!)
-        : await supabase.from('votes').insert({ assignment_id: assignmentId!, ...values })
-      if (error) {
-        setSaving(false)
-        setError(error.message)
-        return false
-      }
+      // An update that matches no row (the assignment is gone) isn't an error,
+      // so ask for the row back and check.
+      const { data, error } = existing
+        ? await supabase.from('votes').update(values).eq('assignment_id', assignmentId!).select('id')
+        : await supabase.from('votes').insert({ assignment_id: assignmentId!, ...values }).select('id')
+      if (error || !data?.length) return fail(error?.message ?? "Your vote wasn't saved.")
     }
     if (added.length > 0) {
       const { error } = await supabase
         .from('submission_tags')
         .insert(added.map((tag_id) => ({ submission_id: submissionId, tag_id, member_id: memberId })))
-      if (error) {
-        setSaving(false)
-        setError(error.message)
-        return false
-      }
+      if (error) return fail(error.message)
     }
     if (removed.length > 0) {
       const { error } = await supabase
@@ -438,11 +507,7 @@ function ReviewForm({
         .eq('submission_id', submissionId)
         .eq('member_id', memberId)
         .in('tag_id', removed)
-      if (error) {
-        setSaving(false)
-        setError(error.message)
-        return false
-      }
+      if (error) return fail(error.message)
     }
     setSaving(false)
     return true
