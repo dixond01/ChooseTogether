@@ -15,7 +15,7 @@ import {
 let nextKey = 1
 const newParticipant = () => ({ key: nextKey++, name: '', email: '' })
 
-// On iPhone the photo picker can pause for up to a minute while iOS prepares a
+// On iPhone the photo picker can pause for minutes while iOS prepares a
 // video, with no progress shown and no way for the page to show any, so iPhone
 // users get a note to wait. (Multi-select was tried and made it look frozen.)
 const IS_IPHONE = /iPhone|iPod/.test(navigator.userAgent)
@@ -352,8 +352,8 @@ function SubmissionForm({ form, fields }: { form: Form; fields: PublicField[] })
                   <path d="M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1z" />
                 </svg>
                 <p>
-                  If choosing from your photo library, <strong>wait</strong> for your video to load (this can take up
-                  to a minute). The library window will close when it has finished.
+                  If choosing from your photo library, <strong>wait</strong> for your video to load (this can take{' '}
+                  <strong>up to 5 minutes</strong>). The library window will close when it has finished.
                 </p>
               </div>
             )}
