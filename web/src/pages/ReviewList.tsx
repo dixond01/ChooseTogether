@@ -43,10 +43,13 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
     supabase.from('projects').select('name').eq('id', projectId).maybeSingle(),
     supabase
       .from('submissions')
-      .select(`id, act_title, status, submitted_at, last_emailed_status,
+      // email_log is managers-only (RLS), so the count is 0 for everyone
+      // else; only managers can delete anyway.
+      .select(`id, act_title, status, submitted_at,
                media_files(duration_seconds, processing_status),
                assignments(member_id, votes(choice, discarded_at)),
-               submission_tags(tag_id, discarded_at)`)
+               submission_tags(tag_id, discarded_at),
+               email_log(count)`)
       .eq('project_id', projectId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
   ])
@@ -72,7 +75,8 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
         return v && !v.discarded_at
       }).length,
       reviewers: x.assignments.length,
-      emailed: x.last_emailed_status !== null,
+      // Any email log row, sent or failed: delete_submission() refuses those too.
+      emailed: (one(x.email_log)?.count ?? 0) > 0,
     }
   })
   const queue = access.memberId ? await loadQueue(access.memberId) : []
