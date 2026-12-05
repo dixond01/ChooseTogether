@@ -62,6 +62,64 @@ export async function sendEmail(email: Email): Promise<string | null> {
   }
 }
 
+// Result of one batch: the service's id for each email (same order as sent),
+// or an error for the whole batch. quotaReached: the daily or monthly limit
+// is used up, so sending more today will fail too.
+export type BatchResult =
+  | { ids: (string | null)[]; error?: undefined; quotaReached?: undefined }
+  | { ids?: undefined; error: string; quotaReached: boolean }
+
+// Up to 100 emails per call (Resend's batch limit). Counts as one request
+// toward the rate limit, but every email counts toward the daily quota.
+// idempotencyKey: retrying the same batch within 24 hours doesn't send twice.
+export const BATCH_SIZE = 100
+
+export async function sendEmailBatch(emails: Email[], idempotencyKey: string): Promise<BatchResult> {
+  try {
+    if (RESEND_API_KEY) {
+      const res = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify(emails.map((e) => ({
+          from: EMAIL_FROM,
+          to: e.to,
+          subject: e.subject,
+          html: e.html,
+          text: e.text,
+          reply_to: e.replyTo,
+        }))),
+      })
+      if (!res.ok) {
+        const text = await res.text()
+        const quotaReached = res.status === 429 && /quota/i.test(text)
+        return {
+          error: quotaReached
+            ? 'The email service\'s sending limit was reached. Send the rest after it resets.'
+            : `Email service error ${res.status}: ${text}`,
+          quotaReached,
+        }
+      }
+      const body = await res.json() as { data?: { id?: string }[] }
+      return { ids: emails.map((_, i) => body.data?.[i]?.id ?? null) }
+    }
+    if (MAILPIT_URL) {
+      // Local dev: one at a time. Mailpit has no batch endpoint.
+      for (const e of emails) {
+        const err = await sendEmail(e)
+        if (err) return { error: err, quotaReached: false }
+      }
+      return { ids: emails.map(() => null) }
+    }
+    return { error: 'Email is not set up (RESEND_API_KEY is missing).', quotaReached: false }
+  } catch (e) {
+    return { error: `Email failed: ${e instanceof Error ? e.message : String(e)}`, quotaReached: false }
+  }
+}
+
 // Requesters write the project name and note, so escape them before putting
 // them in HTML.
 export function escapeHtml(s: string) {

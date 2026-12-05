@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { supabase } from '../lib/supabase'
+import { callFunction } from '../lib/functions'
+import { formatShortDate } from '../lib/format'
 import { formatDuration, isFinal, one, STATUS_LABELS, type Status } from '../lib/review'
 import { useAccess } from '../lib/useAccess'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 type Final = 'selected' | 'waitlisted' | 'not_selected'
 type Act = {
@@ -12,7 +15,9 @@ type Act = {
   duration: number | null
   score: number | null // average of the scores this user can see
   tags: string[]
-  emails: number // participants with an email (managers only; 0 for others)
+  // Result emails (managers only; zeros for others): distinct participant
+  // emails, how many have a sent email, how many only failed.
+  mail: { recipients: number; sent: number; failed: number }
 }
 type Template = { status: Final; subject: string; body: string }
 type ResultsData = {
@@ -64,16 +69,11 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
     return { error: p.error?.message ?? s.error?.message ?? t.error?.message ?? 'Project not found, or you no longer have access.' }
   }
 
-  // Participant emails are manager-only (RLS); only count them for managers.
-  const emailCounts = new Map<string, number>()
+  // Who has been emailed is manager-only; only ask for managers.
+  const mail = new Map<string, Act['mail']>()
   if (isManager) {
-    const e = await supabase
-      .from('participants')
-      .select('submission_id, participant_emails(email), submissions!inner(project_id)')
-      .eq('submissions.project_id', projectId)
-    for (const x of e.data ?? []) {
-      if (one(x.participant_emails)) emailCounts.set(x.submission_id, (emailCounts.get(x.submission_id) ?? 0) + 1)
-    }
+    const e = await supabase.rpc('results_email_status', { p_project_id: projectId })
+    for (const x of e.data ?? []) mail.set(x.submission_id, { recipients: x.recipients, sent: x.sent, failed: x.failed })
   }
 
   type Vote = { score: number | null; discarded_at: string | null }
@@ -96,7 +96,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
         duration: one(x.media_files)?.duration_seconds ?? null,
         score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
         tags,
-        emails: emailCounts.get(x.id) ?? 0,
+        mail: mail.get(x.id) ?? { recipients: 0, sent: 0, failed: 0 },
       }
     }),
   }
@@ -106,6 +106,15 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
 const preview = (body: string) => body.replace(/^\s*(hi|hello|dear)\b[^\n]*\n/i, '').replace(/\s+/g, ' ').trim()
 
 const minutes = (seconds: number) => Math.round(seconds / 60)
+const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'People'}`
+
+// The Email column for one act.
+function mailLabel(m: Act['mail']) {
+  if (m.recipients > 0 && m.sent === m.recipients) return 'Sent'
+  if (m.sent > 0) return `${m.sent} of ${m.recipients} Sent`
+  if (m.failed > 0) return 'Failed'
+  return 'Not Sent'
+}
 const scoreText = (n: number | null) => (n == null ? '' : n.toFixed(1))
 
 function downloadCsv(acts: Act[]) {
@@ -132,6 +141,31 @@ export default function Results() {
   const [data, setData] = useState<ResultsData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [emailsOpen, setEmailsOpen] = useState(false)
+  const [confirmSend, setConfirmSend] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [sendResult, setSendResult] = useState<{ ok: boolean; text: string } | null>(null)
+  // Bumped to reload after sending.
+  const [version, setVersion] = useState(0)
+
+  async function send() {
+    setConfirmSend(false)
+    setSending(true)
+    setSendResult(null)
+    const r = await callFunction<{ sent?: number; failed?: number; remaining?: number; quotaReached?: boolean }>(
+      'send-results', { projectId })
+    setSending(false)
+    const emails = (n: number) => `${n} ${n === 1 ? 'email' : 'emails'}`
+    const sent = r.sent ?? 0
+    const failed = r.failed ?? 0
+    const parts = sent > 0 ? [`${emails(sent)} sent.`] : []
+    // The limit message is written for people; other send errors are
+    // technical, so point to the Email Log, which keeps each one.
+    if (r.quotaReached) parts.push(r.error ?? '')
+    else if (failed > 0) parts.push(`${emails(failed)} couldn't be sent. The Email Log has the details.`)
+    else if (r.error) parts.push(r.error)
+    setSendResult({ ok: !r.error, text: parts.join(' ') })
+    setVersion((v) => v + 1)
+  }
 
   const isManager = access?.isManager ?? false
   useEffect(() => {
@@ -145,7 +179,7 @@ export default function Results() {
     return () => {
       live = false
     }
-  }, [projectId, access])
+  }, [projectId, access, version])
 
   if (error) {
     return (
@@ -164,7 +198,18 @@ export default function Results() {
   const undecided = count('undecided')
   const selectedSeconds = acts.filter((a) => a.status === 'selected').reduce((sum, a) => sum + (a.duration ?? 0), 0)
   const showEmails = isManager && emailsOpen
-  const sentLabel = data.sentAt ? 'Sent' : 'Not Sent'
+  const totals = data.acts.reduce(
+    (t, a) => ({ recipients: t.recipients + a.mail.recipients, sent: t.sent + a.mail.sent, failed: t.failed + a.mail.failed }),
+    { recipients: 0, sent: 0, failed: 0 },
+  )
+  const remaining = totals.recipients - totals.sent
+  const allSent = totals.recipients > 0 && remaining === 0
+  const sentLabel = allSent ? 'Sent' : totals.sent > 0 ? `${totals.sent} of ${totals.recipients} Sent` : 'Not Sent'
+  // Still to send, per final status (for the confirmation).
+  const toSend = FINALS.map((st) => [
+    st,
+    data.acts.filter((a) => a.status === st).reduce((n, a) => n + a.mail.recipients - a.mail.sent, 0),
+  ] as const).filter(([, n]) => n > 0)
 
   return (
     <main className="page results">
@@ -219,18 +264,29 @@ export default function Results() {
           {emailsOpen && (
             <div id="result-emails" className="res-emails-body">
               <div className="res-send">
-                {data.sentAt ? (
-                  <span>Results Sent</span>
+                {sendResult && <span className={sendResult.ok ? 'status-msg' : 'error'}>{sendResult.text}</span>}
+                {allSent ? (
+                  <span>Results Sent{data.sentAt && ` · ${formatShortDate(data.sentAt)}`}</span>
                 ) : (
                   <>
-                    {undecided > 0 && (
+                    {undecided > 0 ? (
                       <span className="res-send-wait">
                         <span className="dot dot-gold" />
                         {undecided} {undecided === 1 ? 'Act' : 'Acts'} Not Decided
                       </span>
+                    ) : totals.sent > 0 && (
+                      <span className="muted">
+                        {totals.sent} of {totals.recipients} Sent
+                        {totals.failed > 0 && <span className="error"> · {totals.failed} Failed</span>}
+                      </span>
                     )}
-                    <button type="button" className="btn" disabled title="Sending isn't available yet">
-                      Send Results
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={undecided > 0 || remaining === 0 || sending}
+                      onClick={() => setConfirmSend(true)}
+                    >
+                      {sending ? 'Sending…' : totals.sent > 0 ? `Send Remaining (${remaining})` : 'Send Results'}
                     </button>
                   </>
                 )}
@@ -238,13 +294,13 @@ export default function Results() {
               <div className="res-templates">
                 {FINALS.map((st) => {
                   const tpl = data.templates.find((x) => x.status === st)
-                  const people = acts.filter((a) => a.status === st).reduce((n, a) => n + a.emails, 0)
+                  const count = acts.filter((a) => a.status === st).reduce((n, a) => n + a.mail.recipients, 0)
                   return (
                     <div key={st} className={`res-template${tab === st ? ' on' : ''}`}>
                       <div className="res-template-head">
                         <span className={`dot vote-dot-${st}`} />
                         <span className="res-template-name">{STATUS_LABELS[st]}</span>
-                        <span className="muted">{people} {people === 1 ? 'Person' : 'People'}</span>
+                        <span className="muted">{people(count)}</span>
                       </div>
                       <span className="res-template-preview">{preview(tpl?.body ?? '')}</span>
                       <Link className="btn secondary small" to={`/projects/${projectId}/settings/emails`}>
@@ -254,10 +310,31 @@ export default function Results() {
                   )
                 })}
               </div>
+              <EmailLog projectId={projectId} version={version} />
             </div>
           )}
         </section>
       )}
+
+      <ConfirmDialog
+        open={confirmSend}
+        title={`Email ${people(remaining)}?`}
+        onClose={() => setConfirmSend(false)}
+        actions={[
+          { label: 'Send Emails', kind: 'primary', onClick: send },
+          { label: 'Cancel', kind: 'text', onClick: () => setConfirmSend(false) },
+        ]}
+      >
+        <dl className="change-list">
+          {toSend.map(([st, n]) => (
+            <Fragment key={st}>
+              <dt>{STATUS_LABELS[st]}</dt>
+              <dd>{people(n)}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        <p className="warn">Emails can't be taken back once sent.</p>
+      </ConfirmDialog>
 
       <div role="tablist" aria-label="Status" className="res-tabs">
         {TABS.map(([t, label]) => (
@@ -302,7 +379,11 @@ export default function Results() {
                     {a.tags.map((t) => <span key={t} className="tag small">{t}</span>)}
                   </span>
                 </td>
-                {showEmails && <td className="muted">{isFinal(a.status) ? sentLabel : ''}</td>}
+                {showEmails && (
+                  <td className={a.mail.failed > 0 && a.mail.sent < a.mail.recipients ? 'error' : 'muted'}>
+                    {isFinal(a.status) || a.mail.sent > 0 ? mailLabel(a.mail) : ''}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -310,5 +391,99 @@ export default function Results() {
         {shown.length === 0 && <p className="muted res-empty">No acts here yet.</p>}
       </div>
     </main>
+  )
+}
+
+type LogEntry = {
+  id: string
+  at: string
+  to: string
+  act: string
+  status: Final
+  ok: boolean
+  error: string | null
+  by: string | null
+}
+
+// Every result email attempted, newest first. Collapsed; loads when opened.
+function EmailLog({ projectId, version }: { projectId: string; version: number }) {
+  const [open, setOpen] = useState(false)
+  const [rows, setRows] = useState<LogEntry[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    supabase
+      .from('email_log')
+      .select(`id, sent_at, recipient_email, status_sent, delivery_status, error,
+               submissions!inner(project_id, act_title),
+               sender:project_members!email_log_sent_by_fkey(email)`)
+      .eq('submissions.project_id', projectId)
+      .order('sent_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!live) return
+        if (error) setError(error.message)
+        setRows((data ?? []).map((x) => ({
+          id: x.id,
+          at: x.sent_at,
+          to: x.recipient_email,
+          act: one(x.submissions)?.act_title ?? '',
+          status: x.status_sent as Final,
+          ok: x.delivery_status === 'sent',
+          error: x.error,
+          by: one(x.sender)?.email ?? null,
+        })))
+      })
+    return () => {
+      live = false
+    }
+  }, [open, projectId, version])
+
+  return (
+    <div className="email-log">
+      <button type="button" className="history-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        Email Log
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className={`res-caret${open ? ' open' : ''}`}>
+          <path d="M3 6 L8 11 L13 6" />
+        </svg>
+      </button>
+      {open && (
+        error ? <p className="error">{error}</p>
+        : rows === null ? <p className="muted">Loading…</p>
+        : rows.length === 0 ? <p className="muted">No emails sent yet.</p>
+        : (
+          <div className="res-table-wrap">
+            <table className="res-table">
+              <thead>
+                <tr>
+                  <th>Sent</th>
+                  <th>To</th>
+                  <th>Act</th>
+                  <th>Result</th>
+                  <th>Outcome</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="nowrap">{formatShortDate(r.at)}</td>
+                    <td>{r.to}</td>
+                    <td>{r.act}</td>
+                    <td>{STATUS_LABELS[r.status]}</td>
+                    <td className={r.ok ? '' : 'error'}>
+                      {r.ok ? 'Sent' : 'Failed'}
+                      {r.error && <span className="email-log-error">{r.error}</span>}
+                    </td>
+                    <td className="muted">{r.by ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+    </div>
   )
 }

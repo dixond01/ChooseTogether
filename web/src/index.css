@@ -507,6 +507,7 @@ fieldset:disabled .choice, fieldset:disabled .score label { cursor: default; opa
 .res-emails-body { display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px; }
 .res-send { display: flex; align-items: center; justify-content: flex-end; gap: 20px; flex-wrap: wrap; font-size: 15px; }
 .res-send-wait { display: flex; align-items: center; gap: 10px; }
+.res-send > .error, .res-send > .status-msg { flex-basis: 100%; text-align: right; overflow-wrap: anywhere; }
 .dot-gold { background: var(--gold); }
 .res-templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .res-template { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -518,6 +519,10 @@ fieldset:disabled .choice, fieldset:disabled .score label { cursor: default; opa
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .res-template .btn { align-self: flex-start; margin-top: 2px; }
+.nowrap { white-space: nowrap; }
+.email-log { display: flex; flex-direction: column; gap: 10px; }
+.email-log .history-toggle { font: 400 20px/1.2 var(--display); }
+.email-log-error { display: block; font-size: 13px; color: var(--ink-soft); max-width: 320px; }
 .res-tabs { display: flex; gap: 10px; flex-wrap: wrap; }
 .res-tab {
   min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
