@@ -10,6 +10,7 @@ import { FILE_REQUIREMENTS, MEDIA_KINDS, type FileRequirement, type MediaKind } 
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
+import ProjectTabs from '../components/ProjectTabs'
 
 type Project = Tables<'projects'>
 type Tag = Pick<Tables<'tags'>, 'id' | 'name'>
@@ -241,6 +242,7 @@ export default function ProjectSettings() {
           <span className={closed ? 'dot closed' : 'dot'} />
           {closed ? 'Closed' : 'Closes'} {formatShortDate(project.submissions_close_at)}
         </div>
+        <ProjectTabs projectId={projectId} current="settings" />
         <nav className="nav" aria-label="Settings sections">
           {visibleSections.map((s) => (
             <Link
