@@ -15,3 +15,4 @@
 |12/2–12/4|3:00|Intake testing with real files from several browsers and phones (iPhone and Android): iPhone photo picker wait note and "Choose One File" label; converter timeout fix (3:53 video timed out with x264 medium, now converts in 6¼ min with veryfast; preset picked from estimated run time so long or unknown-length videos finish); source format logging; checked email privacy, server validation and 5 GB limit, files that need no conversion link to their originals; 5-minute max length set|
 |12/4|1:00|Collaborated with a classmate|
 |12/4|2:00|Review schema (assignments, votes, tags, decision log, RLS) and auto-assignment with conflict check; review list, queue and detail pages with voting, scores and tags, refined in a design review; media-url playback function|
+|12/4|4:00|Decision rule and decision log; redesigned Overview, Results and manager decision pages; shared tag pool; deployed live|
