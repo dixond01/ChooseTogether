@@ -11,5 +11,7 @@
 |11/25|1:00|Submit and upload Edge Functions (one-transaction save, signed R2 uploads, Turnstile spam check), upload progress and retry on the public form, R2/Turnstile live setup and deploy|
 |11/27|1:00|ffmpeg conversion worker on AWS Lambda (Docker image via SAM): job claiming with leases, video/audio/HEIC conversion, safe mode for Reprocess, upload function invokes it; tests in the Lambda image and pgTAP; deployed and verified with a live upload|
 |11/27|0:40|pg_cron sweep for stuck conversion jobs: sweep-jobs Edge Function called every 5 minutes via pg_net with a Vault secret, requeues expired leases and fails after 3 attempts, re-invokes lost queued jobs; pgTAP tests|
+|12/2|1:15|Reviewed classmates' presentations|
 |12/2–12/4|3:00|Intake testing with real files from several browsers and phones (iPhone and Android): iPhone photo picker wait note and "Choose One File" label; converter timeout fix (3:53 video timed out with x264 medium, now converts in 6¼ min with veryfast; preset picked from estimated run time so long or unknown-length videos finish); source format logging; checked email privacy, server validation and 5 GB limit, files that need no conversion link to their originals; 5-minute max length set|
-|12/4–12/5|2:00|Review schema (assignments, votes, tags, decision log, RLS) and auto-assignment with conflict check; review list, queue and detail pages with voting, scores and tags, refined in a design review; media-url playback function|
+|12/4|1:00|Collaborated with a classmate|
+|12/4|2:00|Review schema (assignments, votes, tags, decision log, RLS) and auto-assignment with conflict check; review list, queue and detail pages with voting, scores and tags, refined in a design review; media-url playback function|
