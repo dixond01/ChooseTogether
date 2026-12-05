@@ -505,9 +505,10 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","email":"owner@test.com"}';
 
-select lives_ok(
-  $$ delete from public.projects where id = current_setting('test.project_id')::uuid $$,
-  'owner can delete the project, even with a job that points at a member');
+select results_eq(
+  $$ select * from public.delete_project(current_setting('test.project_id')::uuid) $$,
+  $$ values ('originals/d0000000-0000-0000-0000-000000000001.mov', null::text) $$,
+  'owner can delete the project, even with a job that points at a member, and gets its R2 keys');
 
 reset role;
 set local role service_role;

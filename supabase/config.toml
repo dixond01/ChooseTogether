@@ -436,6 +436,9 @@ verify_jwt = false
 [functions.delete-submission]
 verify_jwt = false
 
+[functions.delete-project]
+verify_jwt = false
+
 [functions.reprocess]
 verify_jwt = false
 

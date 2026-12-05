@@ -39,3 +39,4 @@
 - The original-file retention setting is in `projects-and-settings.md`. The default is keep until results are sent.
 - The 5-minute sweep (`sweep-jobs`) deletes originals only when the setting allows it, the file has its own converted copy (`ready`, and not shown from the original itself), and no job is open. *Keep until results are sent* is per act: its original goes once a results email for it was sent.
 - The sweep marks `original_deleted_at` first, which turns Reprocess off, then deletes from R2. If R2 refuses, the mark is undone and the next sweep tries again.
+- Deleting a submission or a whole project removes its files from R2 too (`delete-submission`, `delete-project`). The database rows go first; a file R2 refuses is logged and left as an orphan in the private bucket. Projects can only be deleted through `delete_project()`, so the files can't be skipped.
