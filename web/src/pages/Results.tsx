@@ -25,6 +25,8 @@ type ResultsData = {
   targetSeconds: number | null
   sentAt: string | null
   templates: Template[]
+  // Set when who-was-emailed couldn't be loaded; sending waits for it.
+  mailError: string | null
 }
 
 const FINALS: Final[] = ['selected', 'waitlisted', 'not_selected']
@@ -71,8 +73,10 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
 
   // Who has been emailed is manager-only; only ask for managers.
   const mail = new Map<string, Act['mail']>()
+  let mailError: string | null = null
   if (isManager) {
     const e = await supabase.rpc('results_email_status', { p_project_id: projectId })
+    if (e.error) mailError = e.error.message
     for (const x of e.data ?? []) mail.set(x.submission_id, { recipients: x.recipients, sent: x.sent, failed: x.failed })
   }
 
@@ -81,6 +85,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
     targetSeconds: p.data.show_enabled ? p.data.target_show_seconds : null,
     sentAt: p.data.results_sent_at,
     templates: (t.data ?? []) as Template[],
+    mailError,
     acts: s.data.map((x) => {
       const scores = (x.assignments ?? [])
         .flatMap((a) => (a.votes ?? []) as Vote[])
@@ -203,7 +208,7 @@ export default function Results() {
     { recipients: 0, sent: 0, failed: 0 },
   )
   const remaining = totals.recipients - totals.sent
-  const allSent = totals.recipients > 0 && remaining === 0
+  const allSent = !data.mailError && totals.recipients > 0 && remaining === 0
   const sentLabel = allSent ? 'Sent' : totals.sent > 0 ? `${totals.sent} of ${totals.recipients} Sent` : 'Not Sent'
   // Still to send, per final status (for the confirmation).
   const toSend = FINALS.map((st) => [
@@ -269,7 +274,9 @@ export default function Results() {
                   <span>Results Sent{data.sentAt && ` · ${formatShortDate(data.sentAt)}`}</span>
                 ) : (
                   <>
-                    {undecided > 0 ? (
+                    {data.mailError ? (
+                      <span className="error">Couldn't check who has been emailed. Reload the page to try again.</span>
+                    ) : undecided > 0 ? (
                       <span className="res-send-wait">
                         <span className="dot dot-gold" />
                         {undecided} {undecided === 1 ? 'Act' : 'Acts'} Not Decided
@@ -283,7 +290,7 @@ export default function Results() {
                     <button
                       type="button"
                       className="btn"
-                      disabled={undecided > 0 || remaining === 0 || sending}
+                      disabled={!!data.mailError || undecided > 0 || remaining === 0 || sending}
                       onClick={() => setConfirmSend(true)}
                     >
                       {sending ? 'Sending…' : totals.sent > 0 ? `Send Remaining (${remaining})` : 'Send Results'}
