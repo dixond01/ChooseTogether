@@ -21,7 +21,8 @@ export const VOTE_LABELS: Record<VoteChoice, string> = {
   not_selected: 'Not Selected',
   maybe: 'Maybe',
 }
-export const VOTE_CHOICES = Object.keys(VOTE_LABELS) as VoteChoice[]
+// Most to least positive, as the vote cards list them.
+export const VOTE_CHOICES: VoteChoice[] = ['selected', 'waitlisted', 'maybe', 'not_selected']
 
 export const isFinal = (s: Status) => s === 'selected' || s === 'waitlisted' || s === 'not_selected'
 
@@ -57,10 +58,12 @@ export async function loadAccess(projectId: string): Promise<Access> {
   return { role: r, memberId: member.data ?? null, isManager: r === 'owner' || r === 'co_manager' }
 }
 
-// The reviewer's queue: assigned submissions they haven't voted on and that
-// don't have a final status yet, oldest submission first. Files that are
-// still processing go last so the reviewer can start with playable ones.
-export async function loadQueue(memberId: string): Promise<string[]> {
+// All of a reviewer's assignments in review order: oldest submission first,
+// with files that are still processing last so the reviewer can start with
+// playable ones. Previous/Next step through this list.
+export type MyAssignment = { id: string; open: boolean }
+
+export async function loadMyAssignments(memberId: string): Promise<MyAssignment[]> {
   const { data } = await supabase
     .from('assignments')
     .select('submission_id, votes(id), submissions!inner(status, submitted_at, media_files(processing_status))')
@@ -68,11 +71,16 @@ export async function loadQueue(memberId: string): Promise<string[]> {
   type Sub = { status: Status; submitted_at: string; media_files: { processing_status: string } | null }
   return (data ?? [])
     .map((a) => ({ id: a.submission_id, voted: one(a.votes) !== null, sub: one(a.submissions as unknown as Sub)! }))
-    .filter((a) => !a.voted && !isFinal(a.sub.status))
     .sort((a, b) => {
       const pa = one(a.sub.media_files)?.processing_status === 'pending' ? 1 : 0
       const pb = one(b.sub.media_files)?.processing_status === 'pending' ? 1 : 0
       return pa - pb || a.sub.submitted_at.localeCompare(b.sub.submitted_at)
     })
-    .map((a) => a.id)
+    // open: still needs this reviewer's vote (not voted, no final status yet).
+    .map((a) => ({ id: a.id, open: !a.voted && !isFinal(a.sub.status) }))
+}
+
+// The reviewer's queue: the assignments that still need their vote.
+export async function loadQueue(memberId: string): Promise<string[]> {
+  return (await loadMyAssignments(memberId)).filter((a) => a.open).map((a) => a.id)
 }

@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type MouseEvent, type Ref } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
+import ConfirmDialog from '../components/ConfirmDialog'
 import {
-  formatDuration, isFinal, loadAccess, loadQueue, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
+  formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
   type Access, type Status, type VoteChoice,
 } from '../lib/review'
 
@@ -36,13 +37,7 @@ export function ReviewQueue() {
 
   if (target === undefined) return <p className="loading">Loading…</p>
   if (target) return <Navigate to={`/projects/${projectId}/review/${target}?queue=1`} replace />
-  return (
-    <main className="page">
-      <Link to={`/projects/${projectId}/review`} className="back">← Back to List</Link>
-      <h1 className="page-title">All Caught Up</h1>
-      <p className="muted">You’ve voted on every submission assigned to you.</p>
-    </main>
-  )
+  return <Navigate to={`/projects/${projectId}/review`} replace state={{ finished: true }} />
 }
 
 type DetailData = {
@@ -52,11 +47,16 @@ type DetailData = {
   assignments: AssignmentRow[]
   tags: { id: string; name: string }[]
   subTags: SubTag[]
+  // Next unvoted assignment (for Save and Next).
   nextId: string | null
+  // Neighbors in the reviewer's assignment order, and where this one sits.
+  prevId: string | null
+  skipId: string | null
+  position: { index: number; total: number } | null
 }
 
 async function fetchDetail(
-  projectId: string, submissionId: string, inQueue: boolean,
+  projectId: string, submissionId: string,
 ): Promise<DetailData | { error: string }> {
   const [access, s, p, a, t, st] = await Promise.all([
     loadAccess(projectId),
@@ -80,7 +80,10 @@ async function fetchDetail(
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   const d = s.data
-  const queue = access.memberId && inQueue ? await loadQueue(access.memberId) : []
+  const order = access.memberId ? await loadMyAssignments(access.memberId) : []
+  const at = order.findIndex((x) => x.id === submissionId)
+  // Save and Next goes to the next one still needing a vote, after this one first.
+  const open = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].filter((x) => x.open)
   return {
     access,
     scoreRequired: p.data?.score_required ?? false,
@@ -110,7 +113,10 @@ async function fetchDetail(
     })),
     tags: t.data ?? [],
     subTags: st.data ?? [],
-    nextId: queue.find((id) => id !== submissionId) ?? null,
+    nextId: open.find((x) => x.id !== submissionId)?.id ?? null,
+    prevId: at > 0 ? order[at - 1].id : null,
+    skipId: at >= 0 && at < order.length - 1 ? order[at + 1].id : null,
+    position: at >= 0 ? { index: at + 1, total: order.length } : null,
   }
 }
 
@@ -128,26 +134,39 @@ function ReviewDetail() {
   const navigate = useNavigate()
 
   const [data, setData] = useState<DetailData | null>(null)
-  const [subTags, setSubTags] = useState<SubTag[]>([])
+  // Draft of your tags; saved with the vote.
+  const [myTags, setMyTags] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   // Bumped to reload after saving a vote outside the queue.
   const [version, setVersion] = useState(0)
+  const formRef = useRef<ReviewFormHandle>(null)
+  // Where the reviewer tried to go with unsaved changes (shows the dialog).
+  const [leaving, setLeaving] = useState<{ url: string; stop: boolean; canSave: boolean } | null>(null)
+
+  // Closing or reloading the tab with unsaved changes: the browser asks.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (formRef.current?.isDirty()) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
   useEffect(() => {
     let live = true
-    fetchDetail(projectId, submissionId, inQueue).then((r) => {
+    fetchDetail(projectId, submissionId).then((r) => {
       if (!live) return
       if ('error' in r) {
         setError(r.error)
         return
       }
       setData(r)
-      setSubTags(r.subTags)
+      setMyTags(r.subTags.filter((x) => x.member_id === r.access.memberId).map((x) => x.tag_id))
     })
     return () => {
       live = false
     }
-  }, [projectId, submissionId, inQueue, version])
+  }, [projectId, submissionId, version])
 
   const listUrl = `/projects/${projectId}/review`
   if (error) {
@@ -159,26 +178,48 @@ function ReviewDetail() {
     )
   }
   if (!data) return <p className="loading">Loading…</p>
-  const { access, sub, scoreRequired, assignments, tags, nextId } = data
+  const { access, sub, scoreRequired, assignments, tags, nextId, prevId, skipId, position } = data
 
   const mine = assignments.find((x) => x.member_id === access.memberId) ?? null
   const myVote = mine?.vote && !mine.vote.discarded_at ? mine.vote : null
   // RLS returns other votes only to managers and to reviewers who have voted.
   const otherVotes = assignments.filter((x) => x.id !== mine?.id && x.vote && !x.vote.discarded_at)
   const canTag = !!access.memberId && (access.isManager || !!mine)
-  const combinedTagIds = [...new Set(subTags.map((x) => x.tag_id))]
+  const combinedTagIds = [...new Set(data.subTags.map((x) => x.tag_id))]
+  const myTagIds = data.subTags.filter((x) => x.member_id === access.memberId).map((x) => x.tag_id)
+  const otherTagIds = [...new Set(
+    data.subTags.filter((x) => x.member_id !== access.memberId).map((x) => x.tag_id),
+  )].filter((id) => !myTagIds.includes(id))
   const nextUrl = nextId ? `/projects/${projectId}/review/${nextId}?queue=1` : null
+  const stepUrl = (id: string) => `/projects/${projectId}/review/${id}${inQueue ? '?queue=1' : ''}`
+  // Link clicks: with unsaved changes, ask before leaving.
+  const guard = (url: string, stop = false) => (e?: MouseEvent) => {
+    if (formRef.current?.isDirty()) {
+      e?.preventDefault()
+      setLeaving({ url, stop, canSave: formRef.current.canSave() })
+    } else if (!e) navigate(url)
+  }
 
   return (
     <main className="page">
-      <div className="detail-nav">
-        <Link to={listUrl} className="back">← Back to List</Link>
-        {nextUrl && <Link to={nextUrl} className="back">Skip to Next →</Link>}
-      </div>
+      <Link to={listUrl} className="back" onClick={guard(listUrl)}>← Back to List</Link>
+      {position && (
+        <nav className="detail-nav" aria-label="Your assignments">
+          {prevId ? (
+            <Link to={stepUrl(prevId)} className="btn secondary" onClick={guard(stepUrl(prevId))}>← Review Previous</Link>
+          ) : <span />}
+          <span className="muted">{position.index} of {position.total}</span>
+          {skipId ? (
+            <Link to={stepUrl(skipId)} className="btn secondary" onClick={guard(stepUrl(skipId))}>Skip to Next →</Link>
+          ) : <span />}
+        </nav>
+      )}
       <h1 className="page-title detail-title">{sub.title}</h1>
       <p className="detail-facts">
         <span className="pill">{STATUS_LABELS[sub.status]}</span>
-        {sub.media?.duration_seconds != null && <span>{formatDuration(sub.media.duration_seconds)}</span>}
+        {sub.media?.duration_seconds != null && (sub.media.kind === 'video' || sub.media.kind === 'audio') && (
+          <span className="fact"><span className="fact-label">Length</span> {formatDuration(sub.media.duration_seconds)}</span>
+        )}
       </p>
 
       <div className="detail">
@@ -201,13 +242,7 @@ function ReviewDetail() {
           <section className="detail-tags">
             <h2 className="subhead">Tags</h2>
             {canTag ? (
-              <TagPicker
-                submissionId={sub.id}
-                memberId={access.memberId!}
-                tags={tags}
-                subTags={subTags}
-                setSubTags={setSubTags}
-              />
+              <TagEditor tags={tags} myTags={myTags} setMyTags={setMyTags} otherTagIds={otherTagIds} />
             ) : combinedTagIds.length === 0 ? (
               <p className="muted">No tags yet.</p>
             ) : (
@@ -221,18 +256,28 @@ function ReviewDetail() {
         </div>
 
         <aside className="detail-side">
-          {mine && (
-            <VoteForm
-              key={mine.id}
-              assignmentId={mine.id}
+          {canTag && (
+            <ReviewForm
+              ref={formRef}
+              key={mine?.id ?? 'tags'}
+              tagName={(id) => tags.find((t) => t.id === id)?.name ?? ''}
+              submissionId={sub.id}
+              memberId={access.memberId!}
+              assignmentId={mine?.id ?? null}
               existing={myVote}
+              myTagIds={myTagIds}
+              myTags={myTags}
               scoreRequired={scoreRequired}
               locked={isFinal(sub.status)}
               saveLabel={inQueue ? (nextUrl ? 'Save and Next' : 'Save and Finish') : 'Save Vote'}
               onSaved={() => {
-                if (inQueue) navigate(nextUrl ?? `/projects/${projectId}/review/queue`)
+                if (inQueue) {
+                  if (nextUrl) navigate(nextUrl)
+                  else navigate(listUrl, { state: { finished: true } })
+                }
                 else setVersion((v) => v + 1)
               }}
+              onStop={inQueue ? () => guard(listUrl, true)() : undefined}
             />
           )}
           {otherVotes.length > 0 && (
@@ -259,6 +304,26 @@ function ReviewDetail() {
           )}
         </aside>
       </div>
+      <ConfirmDialog
+        open={!!leaving}
+        title={leaving?.stop ? 'Save Your Changes Before Stopping?' : 'Save Your Changes Before Leaving?'}
+        onClose={() => setLeaving(null)}
+        actions={[
+          ...(leaving?.canSave
+            ? [{
+                label: leaving?.stop ? 'Save and Stop' : 'Save and Leave',
+                kind: 'primary' as const,
+                onClick: async () => {
+                  const url = leaving!.url
+                  setLeaving(null)
+                  if (await formRef.current!.save()) navigate(url)
+                },
+              }]
+            : []),
+          { label: 'Discard Changes', kind: 'secondary', onClick: () => navigate(leaving!.url) },
+          { label: leaving?.stop ? 'Keep Reviewing' : 'Keep Editing', kind: 'text', onClick: () => setLeaving(null) },
+        ]}
+      />
     </main>
   )
 }
@@ -303,157 +368,276 @@ function Player({ submissionId, media }: { submissionId: string; media: Media })
   }
 }
 
-type VoteFormProps = {
-  assignmentId: string
+type ReviewFormProps = {
+  submissionId: string
+  memberId: string
+  // null for a manager who isn't assigned: they can tag but not vote.
+  assignmentId: string | null
   existing: Vote | null
+  // Saved tags and the draft (edited in TagEditor, saved here).
+  myTagIds: string[]
+  myTags: string[]
   scoreRequired: boolean
   locked: boolean
   saveLabel: string
+  tagName: (id: string) => string
   onSaved: () => void
+  // Queue mode: leaves the queue for the list (the page asks about unsaved changes).
+  onStop?: () => void
+  ref?: Ref<ReviewFormHandle>
 }
 
-function VoteForm({ assignmentId, existing, scoreRequired, locked, saveLabel, onSaved }: VoteFormProps) {
+// Lets the page ask about unsaved changes before leaving, and save them.
+export type ReviewFormHandle = {
+  isDirty: () => boolean
+  canSave: () => boolean
+  save: () => Promise<boolean>
+}
+
+// The reviewer's vote, score, notes and tags. Nothing is saved until the
+// save button, so every change can be reviewed first.
+function ReviewForm({
+  submissionId, memberId, assignmentId, existing, myTagIds, myTags,
+  scoreRequired, locked, saveLabel, tagName, onSaved, onStop, ref,
+}: ReviewFormProps) {
   const [choice, setChoice] = useState<VoteChoice | null>(existing?.choice ?? null)
   const [score, setScore] = useState<number | null>(existing?.score ?? null)
   const [notes, setNotes] = useState(existing?.notes ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const dirty =
-    choice !== (existing?.choice ?? null) ||
-    score !== (existing?.score ?? null) ||
-    notes.trim() !== (existing?.notes ?? '')
-  const complete = choice !== null && (!scoreRequired || score !== null)
+  const voteDirty =
+    !!assignmentId &&
+    (choice !== (existing?.choice ?? null) ||
+      score !== (existing?.score ?? null) ||
+      notes.trim() !== (existing?.notes ?? ''))
+  const added = myTags.filter((t) => !myTagIds.includes(t))
+  const removed = myTagIds.filter((t) => !myTags.includes(t))
+  const dirty = voteDirty || added.length > 0 || removed.length > 0
+  const complete = !assignmentId || (choice !== null && (!scoreRequired || score !== null))
+  const [confirming, setConfirming] = useState(false)
+
+  // Writes the vote and tag changes. Returns false (with the error shown) on failure.
+  async function save(): Promise<boolean> {
+    setSaving(true)
+    setError(null)
+    if (voteDirty && choice) {
+      const values = { choice, score, notes: notes.trim() || null }
+      const { error } = existing
+        ? await supabase.from('votes').update(values).eq('assignment_id', assignmentId!)
+        : await supabase.from('votes').insert({ assignment_id: assignmentId!, ...values })
+      if (error) {
+        setSaving(false)
+        setError(error.message)
+        return false
+      }
+    }
+    if (added.length > 0) {
+      const { error } = await supabase
+        .from('submission_tags')
+        .insert(added.map((tag_id) => ({ submission_id: submissionId, tag_id, member_id: memberId })))
+      if (error) {
+        setSaving(false)
+        setError(error.message)
+        return false
+      }
+    }
+    if (removed.length > 0) {
+      const { error } = await supabase
+        .from('submission_tags')
+        .delete()
+        .eq('submission_id', submissionId)
+        .eq('member_id', memberId)
+        .in('tag_id', removed)
+      if (error) {
+        setSaving(false)
+        setError(error.message)
+        return false
+      }
+    }
+    setSaving(false)
+    return true
+  }
+
+  useImperativeHandle(ref, () => ({ isDirty: () => dirty, canSave: () => complete, save }))
+
+  // What a save would change, for the confirmation (only for already-saved work).
+  const changes: [string, string][] = []
+  if (voteDirty && existing) {
+    if (score !== existing.score) changes.push(['Score', `${existing.score ?? 'None'} → ${score ?? 'None'}`])
+    if (choice && choice !== existing.choice) {
+      changes.push(['Vote', `${VOTE_LABELS[existing.choice]} → ${VOTE_LABELS[choice]}`])
+    }
+    if (notes.trim() !== (existing.notes ?? '')) changes.push(['Notes', 'Edited'])
+  }
+  if (added.length > 0 || removed.length > 0) {
+    changes.push(['Tags', [...added.map((t) => `+ ${tagName(t)}`), ...removed.map((t) => `− ${tagName(t)}`)].join('   ')])
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!choice) return
-    setSaving(true)
-    setError(null)
-    const values = { choice, score, notes: notes.trim() || null }
-    const { error } = existing
-      ? await supabase.from('votes').update(values).eq('assignment_id', assignmentId)
-      : await supabase.from('votes').insert({ assignment_id: assignmentId, ...values })
-    setSaving(false)
-    if (error) {
-      setError(error.message)
-      return
-    }
-    onSaved()
+    // A first vote saves straight away; changing saved work is confirmed first.
+    if (existing || !assignmentId) setConfirming(true)
+    else if (await save()) onSaved()
   }
 
   return (
     <form className="vote-form" onSubmit={onSubmit}>
-      <fieldset className="field" disabled={locked}>
-        <legend className="label">Your Vote</legend>
-        <div className="vote-choices">
-          {VOTE_CHOICES.map((c) => (
-            <label key={c} className="choice">
-              <input type="radio" name="choice" value={c} aria-label={VOTE_LABELS[c]} checked={choice === c} onChange={() => setChoice(c)} />
-              {VOTE_LABELS[c]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {assignmentId && (
+        <>
+          <fieldset className="field" disabled={locked}>
+            <legend className="label">{scoreRequired ? 'Score' : 'Score (Optional)'}</legend>
+            <div className="score" role="radiogroup">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <label key={n}>
+                  <input
+                    type="radio"
+                    name="score"
+                    value={n}
+                    aria-label={`Score ${n}`}
+                    checked={score === n}
+                    onChange={() => setScore(n)}
+                    onClick={() => !scoreRequired && score === n && setScore(null)}
+                  />
+                  <span>{n}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-      <fieldset className="field" disabled={locked}>
-        <legend className="label">{scoreRequired ? 'Score' : 'Score (Optional)'}</legend>
-        <div className="score" role="radiogroup">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <label key={n}>
-              <input
-                type="radio"
-                name="score"
-                value={n}
-                aria-label={`Score ${n}`}
-                checked={score === n}
-                onChange={() => setScore(n)}
-                onClick={() => !scoreRequired && score === n && setScore(null)}
+          <fieldset className="field" disabled={locked}>
+            <legend className="label">Your Vote</legend>
+            <div className="vote-choices">
+              {VOTE_CHOICES.map((c) => (
+                <label key={c} className={`choice vote-card vote-${c}`}>
+                  <input type="radio" name="choice" value={c} aria-label={VOTE_LABELS[c]} checked={choice === c} onChange={() => setChoice(c)} />
+                  {VOTE_LABELS[c]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="field">
+            <label className="label" htmlFor="vote-notes">Notes</label>
+            <div className="input wide">
+              <textarea
+                id="vote-notes"
+                rows={4}
+                value={notes}
+                disabled={locked}
+                onChange={(e) => setNotes(e.target.value)}
               />
-              <span>{n}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+            </div>
+          </div>
+        </>
+      )}
 
-      <div className="field">
-        <label className="label" htmlFor="vote-notes">Notes</label>
-        <div className="input wide">
-          <textarea
-            id="vote-notes"
-            rows={4}
-            value={notes}
-            disabled={locked}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {locked ? (
+      {locked && assignmentId ? (
         <p className="muted">A final status is set, so votes are locked.</p>
       ) : (
         <div className="row">
-          <button className="btn" type="submit" disabled={!complete || (!dirty && !!existing) || saving}>
-            {saving ? 'Saving…' : saveLabel}
+          <button className="btn" type="submit" disabled={!complete || (!dirty && !!existing) || saving || (!assignmentId && !dirty)}>
+            {saving ? 'Saving…' : assignmentId ? saveLabel : 'Save Tags'}
           </button>
+          {onStop && (
+            <button className="btn secondary" type="button" onClick={onStop} disabled={saving}>
+              Stop Reviewing
+            </button>
+          )}
           {error && <p className="error">{error}</p>}
         </div>
       )}
+      <ConfirmDialog
+        open={confirming}
+        title="Save These Changes?"
+        onClose={() => setConfirming(false)}
+        actions={[
+          {
+            label: 'Save Changes',
+            kind: 'primary',
+            onClick: async () => {
+              setConfirming(false)
+              if (await save()) onSaved()
+            },
+          },
+          { label: 'Keep Editing', kind: 'text', onClick: () => setConfirming(false) },
+        ]}
+      >
+        <dl className="change-list">
+          {changes.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </ConfirmDialog>
     </form>
   )
 }
 
-type TagPickerProps = {
-  submissionId: string
-  memberId: string
+type TagEditorProps = {
   tags: { id: string; name: string }[]
-  subTags: SubTag[]
-  setSubTags: (f: (cur: SubTag[]) => SubTag[]) => void
+  myTags: string[]
+  setMyTags: (f: (cur: string[]) => string[]) => void
+  otherTagIds: string[]
 }
 
-// Each tag shows whether anyone applied it; clicking adds or removes your own.
-function TagPicker({ submissionId, memberId, tags, subTags, setSubTags }: TagPickerProps) {
-  const [error, setError] = useState<string | null>(null)
+// Your tags (a draft, saved with the vote) and other reviewers' tags.
+function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
+  const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   if (tags.length === 0) return <p className="muted">This project has no tags yet.</p>
-
-  async function toggle(tagId: string) {
-    const mineOn = subTags.some((x) => x.tag_id === tagId && x.member_id === memberId)
-    setError(null)
-    const { error } = mineOn
-      ? await supabase.from('submission_tags').delete()
-          .eq('submission_id', submissionId).eq('tag_id', tagId).eq('member_id', memberId)
-      : await supabase.from('submission_tags').insert({ submission_id: submissionId, tag_id: tagId, member_id: memberId })
-    if (error) {
-      setError(error.message)
-      return
-    }
-    setSubTags((cur) =>
-      mineOn
-        ? cur.filter((x) => !(x.tag_id === tagId && x.member_id === memberId))
-        : [...cur, { tag_id: tagId, member_id: memberId }],
-    )
-  }
-
+  const available = tags.filter((t) => !myTags.includes(t.id))
   return (
-    <>
-      <div className="chips">
-        {tags.map((t) => {
-          const mineOn = subTags.some((x) => x.tag_id === t.id && x.member_id === memberId)
-          const others = subTags.filter((x) => x.tag_id === t.id && x.member_id !== memberId).length
-          return (
-            <button
-              key={t.id}
-              type="button"
-              className={others > 0 && !mineOn ? 'chip by-others' : 'chip'}
-              aria-pressed={mineOn}
-              onClick={() => toggle(t.id)}
-            >
-              {t.name}
-            </button>
-          )
-        })}
+    <div className="fields tag-fields">
+      <div className="field tag-edit">
+        <span className="label">Your Tags</span>
+        {myTags.length === 0 ? (
+          <p className="muted">None yet.</p>
+        ) : (
+          <ul className="tags">
+            {myTags.map((id) => (
+              <li key={id} className="tag mine">
+                {tagName(id)}
+                <button
+                  type="button"
+                  aria-label={`Remove ${tagName(id)}`}
+                  onClick={() => setMyTags((t) => t.filter((x) => x !== id))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      {error && <p className="error">{error}</p>}
-    </>
+      {otherTagIds.length > 0 && (
+        <div className="field">
+          <span className="label">Other Reviewers’ Tags</span>
+          <ul className="tags">
+            {otherTagIds.map((id) => <li key={id} className="tag">{tagName(id)}</li>)}
+          </ul>
+        </div>
+      )}
+      {available.length > 0 && (
+        <div className="field tag-edit">
+          <span className="label">Add Tags</span>
+          <div className="chips add-tags">
+            {available.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="add-tag"
+                aria-label={`Add ${t.name}`}
+                onClick={() => setMyTags((cur) => [...cur, t.id])}
+              >
+                <span className="plus" aria-hidden="true">+</span>
+                {t.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }

@@ -10,7 +10,7 @@ import { FILE_REQUIREMENTS, MEDIA_KINDS, type FileRequirement, type MediaKind } 
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
-import ProjectTabs from '../components/ProjectTabs'
+import ViewSwitch from '../components/ViewSwitch'
 
 type Project = Tables<'projects'>
 type Tag = Pick<Tables<'tags'>, 'id' | 'name'>
@@ -215,6 +215,8 @@ export default function ProjectSettings() {
     )
   }
   if (!project || !form || !saved) return <p className="loading">Loading…</p>
+  // Settings are for managers; everyone else reviews.
+  if (!canEdit) return <Navigate to={`/projects/${projectId}/review`} replace />
   // Show settings appear once they're turned on (and saved) in Basics.
   const visibleSections = SECTIONS.filter((s) => s.id !== 'show' || saved.showEnabled)
   if (!visibleSections.includes(current)) return <Navigate to={`/projects/${projectId}/settings`} replace />
@@ -242,7 +244,6 @@ export default function ProjectSettings() {
           <span className={closed ? 'dot closed' : 'dot'} />
           {closed ? 'Closed' : 'Closes'} {formatShortDate(project.submissions_close_at)}
         </div>
-        <ProjectTabs projectId={projectId} current="settings" />
         <nav className="nav" aria-label="Settings sections">
           {visibleSections.map((s) => (
             <Link
@@ -258,6 +259,10 @@ export default function ProjectSettings() {
       </aside>
 
       <main className="page">
+        <div className="page-top">
+          <span />
+          <ViewSwitch projectId={projectId} to="review" />
+        </div>
         <h1 className="page-title">{current.label}</h1>
         {current.id === 'team' ? (
           <TeamSection projectId={projectId} canEdit={canEdit} />

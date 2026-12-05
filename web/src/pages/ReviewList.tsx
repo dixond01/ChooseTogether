@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
-import ProjectTabs from '../components/ProjectTabs'
+import VotePill from '../components/VotePill'
+import ViewSwitch from '../components/ViewSwitch'
+import ConfirmDialog from '../components/ConfirmDialog'
 import {
-  formatDuration, loadAccess, loadQueue, one, STATUS_LABELS, STATUSES, VOTE_LABELS,
+  formatDuration, loadAccess, loadQueue, one, STATUS_LABELS, STATUSES,
   type Access, type Status, type VoteChoice,
 } from '../lib/review'
 
@@ -76,6 +78,10 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
 
 export default function ReviewList() {
   const { projectId = '' } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Set by the queue after the reviewer's last vote.
+  const finished = (location.state as { finished?: boolean } | null)?.finished === true
   const [data, setData] = useState<ListData | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Bumped to reload after assigning.
@@ -84,6 +90,7 @@ export default function ReviewList() {
   const [statusFilter, setStatusFilter] = useState<Status[]>([])
   const [tagFilter, setTagFilter] = useState<string[]>([])
   const [voted, setVoted] = useState<Voted>('all')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortState>({ key: 'submitted', asc: true })
 
   useEffect(() => {
@@ -141,12 +148,34 @@ export default function ReviewList() {
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const presentStatuses = STATUSES.filter((s) => rows.some((r) => r.status === s))
+  const activeFilters = statusFilter.length + tagFilter.length + (voted === 'all' ? 0 : 1)
+  function clearFilters() {
+    setStatusFilter([])
+    setTagFilter([])
+    setVoted('all')
+  }
 
   return (
     <main className="page">
-      <Link to="/" className="back">← Projects</Link>
+      <div className="page-top">
+        <Link to="/" className="back">← Projects</Link>
+        {access.isManager && (
+          <ViewSwitch projectId={projectId} to="settings" />
+        )}
+      </div>
       <h1 className="page-title review-title">{projectName}</h1>
-      <ProjectTabs projectId={projectId} current="review" />
+      <ConfirmDialog
+        open={finished}
+        title="All Done"
+        onClose={() => navigate(location.pathname, { replace: true, state: null })}
+        actions={[{
+          label: 'OK',
+          kind: 'primary',
+          onClick: () => navigate(location.pathname, { replace: true, state: null }),
+        }]}
+      >
+        <p>You’ve voted on every submission assigned to you.</p>
+      </ConfirmDialog>
 
       <div className="review-head">
         {hasAssignments && (
@@ -161,68 +190,94 @@ export default function ReviewList() {
         {access.isManager && <AssignButton projectId={projectId} onDone={() => setVersion((v) => v + 1)} />}
       </div>
 
-      <div className="filters">
-        {presentStatuses.length > 1 && (
-          <div className="chips" role="group" aria-label="Status">
-            {presentStatuses.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className="chip"
-                aria-pressed={statusFilter.includes(s)}
-                onClick={() => setStatusFilter((f) => toggle(f, s))}
-              >
-                {STATUS_LABELS[s]}
-              </button>
-            ))}
-          </div>
-        )}
-        {tags.length > 0 && (
-          <div className="chips" role="group" aria-label="Tags">
-            {tags.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="chip"
-                aria-pressed={tagFilter.includes(t.id)}
-                onClick={() => setTagFilter((f) => toggle(f, t.id))}
-              >
-                {t.name}
-              </button>
-            ))}
-          </div>
-        )}
-        {hasAssignments && (
-          <div className="chips" role="group" aria-label="My votes">
-            {(['not_voted', 'voted'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                className="chip"
-                aria-pressed={voted === v}
-                onClick={() => setVoted((cur) => (cur === v ? 'all' : v))}
-              >
-                {v === 'voted' ? 'Voted' : 'Not Voted'}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
       {rows.length === 0 ? (
         <p className="muted">No submissions yet.</p>
       ) : (
         <>
-          <p className="muted count">
-            {shown.length} {shown.length === 1 ? 'Submission' : 'Submissions'}
-          </p>
+          <div className="list-tools">
+            <button
+              type="button"
+              className="filter-btn"
+              aria-expanded={filtersOpen}
+              aria-controls="filter-panel"
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              Filter{activeFilters > 0 && ` · ${activeFilters}`}
+              <span aria-hidden="true" className="caret">{filtersOpen ? '▴' : '▾'}</span>
+            </button>
+            {activeFilters > 0 && (
+              <button type="button" className="textbtn" onClick={clearFilters}>Clear Filters</button>
+            )}
+            <p className="muted count">
+              {shown.length} {shown.length === 1 ? 'Submission' : 'Submissions'}
+            </p>
+          </div>
+
+          {filtersOpen && (
+            <div className="filter-panel" id="filter-panel">
+              {hasAssignments && (
+                <div className="filter-row">
+                  <span className="label">My Votes</span>
+                  <div className="segmented" role="radiogroup" aria-label="My votes">
+                    {([['all', 'All'], ['not_voted', 'Not Voted'], ['voted', 'Voted']] as const).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={voted === v}
+                        onClick={() => setVoted(v)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {presentStatuses.length > 0 && (
+                <div className="filter-row">
+                  <span className="label">Status</span>
+                  <div className="chips" role="group" aria-label="Status">
+                    {presentStatuses.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className="fchip"
+                        aria-pressed={statusFilter.includes(st)}
+                        onClick={() => setStatusFilter((f) => toggle(f, st))}
+                      >
+                        {STATUS_LABELS[st]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {tags.length > 0 && (
+                <div className="filter-row">
+                  <span className="label">Tags</span>
+                  <div className="chips" role="group" aria-label="Tags">
+                    {tags.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className="fchip"
+                        aria-pressed={tagFilter.includes(t.id)}
+                        onClick={() => setTagFilter((f) => toggle(f, t.id))}
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <table className="review-table">
             <thead>
               <tr>
                 <SortHead sort={sort} setSort={setSort} k="title" label="Title" />
                 <SortHead sort={sort} setSort={setSort} k="duration" label="Length" />
                 <SortHead sort={sort} setSort={setSort} k="status" label="Status" />
-                <th>Tags</th>
+                <th className="tags-cell">Tags</th>
                 {showVotes && <th>{reviewerView ? 'My Vote' : 'Votes'}</th>}
               </tr>
             </thead>
@@ -231,6 +286,11 @@ export default function ReviewList() {
                 <tr key={r.id}>
                   <td>
                     <Link to={`/projects/${projectId}/review/${r.id}`}>{r.title}</Link>
+                    {r.tagIds.length > 0 && (
+                      <span className="mini-tags under-title">
+                        {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
+                      </span>
+                    )}
                   </td>
                   <td>
                     {r.processing === 'pending' ? (
@@ -242,7 +302,7 @@ export default function ReviewList() {
                     )}
                   </td>
                   <td>{STATUS_LABELS[r.status]}</td>
-                  <td>
+                  <td className="tags-cell">
                     <span className="mini-tags">
                       {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
                     </span>
@@ -250,7 +310,7 @@ export default function ReviewList() {
                   {showVotes && (
                     <td>
                       {reviewerView
-                        ? r.myVote ? VOTE_LABELS[r.myVote] : <span className="muted">Not Voted</span>
+                        ? r.myVote ? <VotePill choice={r.myVote} /> : <span className="muted">Not Voted</span>
                         : r.reviewers === 0 ? <span className="muted">Unassigned</span> : `${r.votes} / ${r.reviewers}`}
                     </td>
                   )}
