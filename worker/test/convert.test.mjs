@@ -98,16 +98,16 @@ describe('audio', () => {
 describe('arguments', () => {
   const info = (width, height, fps) => ({ video: { index: 0, width, height, fps }, audio: { index: 1 } })
 
-  test('1080p30 uses the medium preset at CRF 20 with fast start', () => {
+  test('1080p30 uses the veryfast preset at CRF 20 with fast start', () => {
     const args = buildArgs('video', info(1920, 1080, 30), 'in', 'out.mp4').join(' ')
-    assert.match(args, /-preset medium/)
+    assert.match(args, /-preset veryfast/)
     assert.match(args, /-crf 20/)
     assert.match(args, /-movflags \+faststart/)
   })
 
   test('4K or 60fps sources use a faster preset', () => {
-    assert.match(buildArgs('video', info(3840, 2160, 30), 'in', 'o').join(' '), /-preset veryfast/)
-    assert.match(buildArgs('video', info(1920, 1080, 60), 'in', 'o').join(' '), /-preset veryfast/)
+    assert.match(buildArgs('video', info(3840, 2160, 30), 'in', 'o').join(' '), /-preset superfast/)
+    assert.match(buildArgs('video', info(1920, 1080, 60), 'in', 'o').join(' '), /-preset superfast/)
   })
 
   test('safe mode uses the main profile', () => {

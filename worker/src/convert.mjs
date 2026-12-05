@@ -12,8 +12,12 @@ const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
 
 const MAX_SHORT_SIDE = 1080
-// Sources bigger or faster than 1080p30 use a faster preset to stay well
-// inside Lambda's 15 minutes.
+// x264 speed has to fit Lambda's 15 minutes. With "medium", iPhone 1080p30
+// video took 3.3-3.9x its own length, so a 3:53 video timed out (12/4).
+// "veryfast" is the default; sources bigger or faster than 1080p30 use the
+// next step up, since decoding and scaling them costs more.
+const PRESET = 'veryfast'
+const HEAVY_PRESET = 'superfast'
 const HEAVY_PIXELS = 1920 * 1080 * 1.2
 const HEAVY_FPS = 35
 
@@ -64,6 +68,8 @@ export async function probe(file, opts) {
     duration: Number.isFinite(duration) ? duration : null,
     video: video && {
       index: video.index,
+      codec: video.codec_name,
+      pixFmt: video.pix_fmt,
       width: video.width,
       height: video.height,
       fps: parseRate(video.avg_frame_rate) || parseRate(video.r_frame_rate),
@@ -97,7 +103,7 @@ export function buildArgs(kind, info, input, output, mode = 'standard') {
       '-map', `0:${info.video.index}`,
       ...(info.audio ? ['-map', `0:${info.audio.index}`] : []),
       '-vf', filters.join(','),
-      '-c:v', 'libx264', '-crf', '20', '-preset', heavy ? 'veryfast' : 'medium',
+      '-c:v', 'libx264', '-crf', '20', '-preset', heavy ? HEAVY_PRESET : PRESET,
       ...(safe ? ['-profile:v', 'main', '-level:v', '4.0', '-fps_mode', 'cfr'] : ['-profile:v', 'high']),
       ...(info.audio ? ['-c:a', 'aac', '-b:a', '160k', '-ac', '2', ...(safe ? ['-ar', '48000'] : [])] : []),
       '-max_muxing_queue_size', '4096',
@@ -129,6 +135,12 @@ export function buildArgs(kind, info, input, output, mode = 'standard') {
 // Returns { duration } in whole seconds (null for images).
 export async function convert(kind, input, output, { mode = 'standard', signal } = {}) {
   const info = await probe(input, { signal })
+  // Logged so a slow or failed job shows what it was given.
+  if (info.video) {
+    const v = info.video
+    const length = info.duration == null ? '?' : `${Math.round(info.duration)}s`
+    console.log(`source: ${v.codec} ${v.pixFmt} ${v.width}x${v.height} ${Math.round(v.fps)}fps, ${length}`)
+  }
   await run(FFMPEG, buildArgs(kind, info, input, output, mode), { signal })
   if (kind === 'image') return { duration: null }
   // The converted file's length is the one reviewers will see.
