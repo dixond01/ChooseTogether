@@ -1,5 +1,6 @@
 import type { Enums } from './database.types'
 import { supabase } from './supabase'
+import type { LogRow } from '../components/History'
 
 export type Status = Enums<'submission_status'>
 export type VoteChoice = Enums<'vote_choice'>
@@ -83,4 +84,40 @@ export async function loadMyAssignments(memberId: string): Promise<MyAssignment[
 // The reviewer's queue: the assignments that still need their vote.
 export async function loadQueue(memberId: string): Promise<string[]> {
   return (await loadMyAssignments(memberId)).filter((a) => a.open).map((a) => a.id)
+}
+
+// Reviewer changes on a submission (swaps, additions, people leaving the
+// rotation) as History rows. RLS returns them only to managers, so
+// reviewers get an empty list.
+export async function loadReviewerChanges(submissionId: string): Promise<LogRow[]> {
+  const { data } = await supabase
+    .from('reviewer_changes')
+    .select(`id, kind, reason, vote_choice, vote_score, vote_notes, vote_restored, created_at,
+             old:project_members!reviewer_changes_old_member_id_fkey(email),
+             new:project_members!reviewer_changes_new_member_id_fkey(email),
+             by:project_members!reviewer_changes_changed_by_fkey(email)`)
+    .eq('submission_id', submissionId)
+  return (data ?? []).map((x) => {
+    const oldEmail = one(x.old)?.email ?? 'a reviewer'
+    const newEmail = one(x.new)?.email ?? 'a reviewer'
+    const parts = [
+      x.kind === 'swap' ? `Swapped ${oldEmail} for ${newEmail}`
+        : x.kind === 'add' ? `Added ${newEmail}`
+        : x.new ? `${oldEmail} stopped reviewing; ${newEmail} took over`
+        : `${oldEmail} stopped reviewing; no one was free to take over`,
+    ]
+    if (x.vote_choice) {
+      const score = x.vote_score != null ? `, ${x.vote_score}/5` : ''
+      parts.push(`their ${VOTE_LABELS[x.vote_choice]} vote${score} was removed`)
+    }
+    if (x.vote_restored) parts.push(`${newEmail}'s earlier vote was restored`)
+    return {
+      id: x.id,
+      label: parts.join('; '),
+      who: one(x.by)?.email ?? null,
+      reason: x.reason,
+      extra: x.vote_notes ? `Removed notes: ${x.vote_notes}` : null,
+      at: x.created_at,
+    }
+  })
 }

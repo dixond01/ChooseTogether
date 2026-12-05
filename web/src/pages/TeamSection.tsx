@@ -18,9 +18,11 @@ function toRole(a: InviteAs): { role: Exclude<Enums<'member_role'>, 'owner'>; in
   return { role: 'member', inReviewRotation: a === 'reviewer' }
 }
 
+// Managers who joined the review rotation also show as Reviewer.
 function roleLabel(m: Pick<Member, 'role' | 'in_review_rotation'>) {
-  if (m.role === 'owner') return 'Owner'
-  if (m.role === 'co_manager') return 'Co-Manager'
+  const reviewer = m.in_review_rotation ? ' · Reviewer' : ''
+  if (m.role === 'owner') return 'Owner' + reviewer
+  if (m.role === 'co_manager') return 'Co-Manager' + reviewer
   return m.in_review_rotation ? 'Reviewer' : 'Viewer'
 }
 
@@ -55,8 +57,10 @@ export default function TeamSection({ projectId, canEdit }: Props) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [myId, setMyId] = useState<string | null>(null)
 
   useEffect(() => {
+    supabase.rpc('my_member_id', { p_project_id: projectId }).then(({ data }) => setMyId(data ?? null))
     supabase
       .from('project_members')
       .select('*')
@@ -86,6 +90,25 @@ export default function TeamSection({ projectId, canEdit }: Props) {
     }
     setEmail('')
     setMessage({ ok: true, text: `Invite sent to ${address}` })
+  }
+
+  // A manager joins or leaves the review rotation. Joining makes them
+  // eligible for automatic assignment and swaps; deciding is separate.
+  async function setReviewing(m: Member, on: boolean) {
+    setBusyId(m.id)
+    setMessage(null)
+    const { data, error } = await supabase
+      .from('project_members')
+      .update({ in_review_rotation: on })
+      .eq('id', m.id)
+      .select()
+      .single()
+    setBusyId(null)
+    if (error) {
+      setMessage({ ok: false, text: error.message })
+      return
+    }
+    upsert(data)
   }
 
   async function resend(m: Member) {
@@ -188,6 +211,17 @@ export default function TeamSection({ projectId, canEdit }: Props) {
             <span className="team-email">{m.email}</span>
             <span className="team-role">{roleLabel(m)}</span>
             {m.user_id === null && <span className="pill">Invited</span>}
+            {canEdit && m.id === myId && m.role !== 'member' && (
+              <label className="switch team-actions">
+                <input
+                  type="checkbox"
+                  checked={m.in_review_rotation}
+                  disabled={busyId === m.id}
+                  onChange={(e) => setReviewing(m, e.target.checked)}
+                />
+                Review Acts
+              </label>
+            )}
             {canEdit && m.role !== 'owner' && (
               <span className="team-actions">
                 {confirmRemove === m.id ? (

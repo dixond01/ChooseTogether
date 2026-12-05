@@ -2,9 +2,13 @@ import { useId, useState } from 'react'
 import { formatShortDate } from '../lib/format'
 import { STATUS_LABELS, type Status } from '../lib/review'
 
-export type LogRow = { id: string; from: Status; to: Status; who: string | null; reason: string | null; at: string }
+// A status change, or another event (e.g. a reviewer swap) with its own label.
+export type LogRow = { id: string; who: string | null; reason: string | null; extra?: string | null; at: string } & (
+  | { from: Status; to: Status }
+  | { label: string }
+)
 
-// Every status change, newest first. Collapsible pages start it closed.
+// Every status change (and reviewer change), newest first. Collapsible pages start it closed.
 export default function History({ log, collapsible = false }: { log: LogRow[]; collapsible?: boolean }) {
   const [open, setOpen] = useState(!collapsible)
   const listId = useId()
@@ -33,9 +37,10 @@ export default function History({ log, collapsible = false }: { log: LogRow[]; c
         <ol id={listId}>
           {log.map((x) => (
             <li key={x.id}>
-              <span>{STATUS_LABELS[x.from]} → {STATUS_LABELS[x.to]}</span>
+              <span>{'label' in x ? x.label : `${STATUS_LABELS[x.from]} → ${STATUS_LABELS[x.to]}`}</span>
               <span className="vote-who">{x.who ?? 'Automatic'} · {formatShortDate(x.at)}</span>
               {x.reason && <p className="vote-notes">{x.reason}</p>}
+              {x.extra && <p className="vote-notes muted">{x.extra}</p>}
             </li>
           ))}
         </ol>

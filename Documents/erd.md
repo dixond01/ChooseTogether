@@ -25,6 +25,7 @@ flowchart LR
         assignments --> votes
         submission_tags
         decision_log
+        reviewer_changes
     end
     subgraph Results["4. Results & Timeline"]
         email_templates
@@ -38,6 +39,7 @@ flowchart LR
     submissions --> submission_tags
     tags --> submission_tags
     submissions --> decision_log
+    submissions --> reviewer_changes
     projects --> email_templates
     submissions --> email_log
     projects --> timelines
@@ -82,6 +84,7 @@ erDiagram
         media_kind_array accepted_kinds "at least one"
         bool show_enabled "Show settings on/off"
         timestamptz results_sent_at
+        timestamptz auto_assigned_at "set by the deadline run"
         timestamptz created_at
     }
     PROJECT_MEMBERS {
@@ -201,6 +204,8 @@ erDiagram
     PROJECT_MEMBERS ||--o{ SUBMISSION_TAGS : applies
     SUBMISSIONS ||--o{ DECISION_LOG : "status history"
     PROJECT_MEMBERS ||--o{ DECISION_LOG : changes
+    SUBMISSIONS ||--o{ REVIEWER_CHANGES : "reviewer history"
+    PROJECT_MEMBERS ||--o{ REVIEWER_CHANGES : "taken off / put on / by"
 
     SUBMISSIONS {
         uuid id PK
@@ -242,6 +247,21 @@ erDiagram
         submission_status to_status
         uuid changed_by FK "null = system"
         text reason
+        timestamptz created_at
+    }
+    REVIEWER_CHANGES {
+        uuid id PK
+        uuid submission_id FK
+        text kind "swap | add | stopped_reviewing"
+        uuid old_member_id FK "null for add"
+        uuid new_member_id FK "null if no one could take over"
+        uuid changed_by FK
+        text reason
+        vote_choice vote_choice "the removed vote, if any"
+        smallint vote_score
+        text vote_notes
+        timestamptz voted_at
+        bool vote_restored "new reviewer got an earlier vote back"
         timestamptz created_at
     }
 ```
@@ -311,6 +331,7 @@ erDiagram
 - **One open processing job per file:** a partial unique index on `processing_jobs(media_file_id) WHERE status IN ('awaiting_upload','queued','running')`.
 - **Job lifecycle:** `awaiting_upload` (created at submit) → `queued` (upload complete) → `running` (claimed by Lambda) → `done` or `failed`. The sweep only touches `queued` and `running`, so it never sends Lambda after a file that hasn't finished uploading.
 - **No duplicate reviewers:** `UNIQUE(submission_id, member_id)` on `assignments`.
+- **Reviewer changes keep history:** a swap (or a reviewer leaving the rotation) deletes the old assignment, but `reviewer_changes` (append-only, managers only) keeps who changed, by whom, why, and the vote it removed. Swapping someone back restores that vote. A reviewer a manager swapped off is never auto-assigned back to that act.
 - **One vote per assignment:** `UNIQUE(assignment_id)` on `votes`. Votes hang off assignments, so a demoted reviewer's completed votes survive.
 - **Votes are editable** (updates `updated_at`) until a manager sets the submission's final status. After that they're read-only. There's no vote history table.
 - **Conflict check:** assignment skips a member whose `email` matches any `participant_emails.email` on that submission.

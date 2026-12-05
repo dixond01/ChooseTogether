@@ -5,6 +5,7 @@ export type DialogAction = {
   // primary: filled plum. secondary: white with a plum border. text: plain link.
   kind: 'primary' | 'secondary' | 'text'
   onClick: () => void
+  disabled?: boolean
 }
 
 type Props = {
@@ -37,6 +38,7 @@ export default function ConfirmDialog({ open, title, children, actions, onClose 
             type="button"
             className={a.kind === 'primary' ? 'btn' : a.kind === 'secondary' ? 'btn secondary' : 'textbtn'}
             onClick={a.onClick}
+            disabled={a.disabled}
           >
             {a.label}
           </button>

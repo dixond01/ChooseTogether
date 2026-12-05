@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import Player, { type Media } from '../components/Player'
 import History, { type LogRow } from '../components/History'
 import {
-  formatDuration, isFinal, loadAccess, one, STATUS_LABELS, VOTE_LABELS,
+  formatDuration, isFinal, loadAccess, loadReviewerChanges, one, STATUS_LABELS, VOTE_LABELS,
   type Status, type VoteChoice,
 } from '../lib/review'
 
@@ -45,7 +45,7 @@ const DECISIONS: [Final, string][] = [
 ]
 
 async function fetchDecide(projectId: string, submissionId: string): Promise<DecideData | { error: string }> {
-  const [s, p, a, all, lg] = await Promise.all([
+  const [s, p, a, all, lg, swaps] = await Promise.all([
     supabase
       .from('submissions')
       .select(`id, act_title, description, status,
@@ -71,6 +71,7 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       .select('id, from_status, to_status, reason, created_at, changer:project_members!decision_log_changed_by_fkey(email)')
       .eq('submission_id', submissionId)
       .order('created_at', { ascending: false }),
+    loadReviewerChanges(submissionId),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   if (p.error || !p.data || a.error || all.error) {
@@ -109,14 +110,17 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       media: one(d.media_files),
     },
     columns,
-    log: (lg.data ?? []).map((x) => ({
-      id: x.id,
-      from: x.from_status,
-      to: x.to_status,
-      who: one(x.changer)?.email ?? null,
-      reason: x.reason,
-      at: x.created_at,
-    })),
+    log: [
+      ...(lg.data ?? []).map((x): LogRow => ({
+        id: x.id,
+        from: x.from_status,
+        to: x.to_status,
+        who: one(x.changer)?.email ?? null,
+        reason: x.reason,
+        at: x.created_at,
+      })),
+      ...swaps,
+    ].sort((x, y) => y.at.localeCompare(x.at)),
     acts: all.data.map((x) => ({
       id: x.id,
       title: x.act_title,
