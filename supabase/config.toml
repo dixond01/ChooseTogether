@@ -436,6 +436,9 @@ verify_jwt = false
 [functions.delete-submission]
 verify_jwt = false
 
+[functions.reprocess]
+verify_jwt = false
+
 # Called by pg_cron with its own shared secret (JOB_SWEEP_SECRET), not a JWT.
 [functions.sweep-jobs]
 verify_jwt = false
