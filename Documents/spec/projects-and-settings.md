@@ -13,7 +13,7 @@ Each project has its own team, tags, form and settings. Managers can edit the se
 | Reviewers per submission (N) | 2 | |
 | Decision rule | **any disagreement → owner** | Alternative: majority decides. |
 | Score required | per project (on for the talent show) | A 1–5 score with each vote. |
-| Tags | predefined list | e.g. solo, group, music, singing, humor. Reviewers can only pick from this list. |
+| Tags | shared pool | e.g. solo, group, music, singing, humor. Managers and reviewers add tags; only managers delete them (removing them from every submission). |
 | Original-file retention | **keep until results are sent** | Other options: delete after conversion (optional grace period in days), or keep forever. Warn in the settings screen that deleting originals disables Reprocess. |
 | Show settings (`show_enabled`) | off | Turned on in Basics. Until then the Show section is hidden. |
 | Target show length | e.g. 90 min | Used for the time budget and the timeline. |

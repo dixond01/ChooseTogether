@@ -355,17 +355,23 @@ isOneToOne: false
                   ]
                 },"tags": {
                   Row: {
-                    "id": string,"name": string,"project_id": string
+                    "created_at": string,"created_by": string | null,"id": string,"name": string,"project_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"name": string,"project_id": string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"name": string,"project_id": string
                   }
                   Update: {
-                    "id"?: string,"name"?: string,"project_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"name"?: string,"project_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "tags_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "tags_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
@@ -401,6 +407,9 @@ isOneToOne: true
           Functions: {
             "add_default_email_templates":
 { Args: { "p_project_id": string }; Returns: undefined
+                           },
+"add_tag":
+{ Args: { "p_name": string,"p_project_id": string }; Returns: string
                            },
 "assign_submissions":
 { Args: { "p_project_id": string }; Returns: {

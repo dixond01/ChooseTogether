@@ -14,8 +14,9 @@
   - a vote: Selected / Waitlisted / Not Selected, or Maybe
   - a 1–5 score (required if the project setting is on)
   - notes (optional)
-  - tags from the project's tag list
-- Tags are stored per reviewer, and the submission shows the **combined, de-duplicated** set.
+  - tags from the project's shared tag pool, or a new tag they create while reviewing
+- Tags are stored per reviewer, and the submission shows the **combined, de-duplicated** set. A reviewer can't add a tag another reviewer already put on the submission, and can only remove their own.
+- **Shared tag pool:** any team member can add a tag (`add_tag`); names are case-insensitive, so an existing name is reused. Each tag records who added it (`created_by`). Only managers delete tags, which removes them from every submission. When the author leaves the team, the tag stays and shows them as having left.
 
 ## Statuses
 Submitted → In Review → **Pending Decision** → **Selected / Waitlisted / Not Selected**
