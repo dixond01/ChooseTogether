@@ -27,7 +27,7 @@ export function slugify(text: string) {
     .replace(/^-+|-+$/g, '')
 }
 
-// Public form URL for a project slug (the form page itself is built later).
+// Public form URL for a project slug.
 export function publicFormUrl(slug: string) {
   return `${window.location.origin}${import.meta.env.BASE_URL}#/f/${slug}`
 }

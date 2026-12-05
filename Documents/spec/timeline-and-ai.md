@@ -17,5 +17,4 @@
 
 ## Tabled (keep possible, don't build)
 - **Alternates:** a flag on the top 3–4 waitlisted acts, with their own email template.
-- **Custom form fields:** possible later with a Postgres `JSONB` column.
 - **Per-project status labels.**
