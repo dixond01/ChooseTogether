@@ -480,6 +480,9 @@ isOneToOne: true
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_submission":
+{ Args: { "p_submission_id": string }; Returns: undefined
+                           },
 "dismiss_project_request":
 { Args: { "p_request_id": string }; Returns: undefined
                            },
@@ -554,6 +557,9 @@ isOneToOne: true
                            },
 "reorder_project_fields":
 { Args: { "p_ids": (string)[],"p_project_id": string }; Returns: undefined
+                           },
+"set_submission_status":
+{ Args: { "p_expected_status"?: Database["public"]['Enums']["submission_status"],"p_reason"?: string,"p_status": Database["public"]['Enums']["submission_status"],"p_submission_id": string }; Returns: undefined
                            },
 "sweep_jobs":
 { Args: { "p_limit"?: number,"p_max_attempts"?: number,"p_queued_grace"?: string }; Returns: string[]

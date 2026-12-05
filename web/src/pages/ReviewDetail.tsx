@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import ConfirmDialog from '../components/ConfirmDialog'
+import { formatShortDate } from '../lib/format'
 import {
   formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
   type Access, type Status, type VoteChoice,
@@ -22,6 +23,7 @@ type Submission = {
 type Vote = { choice: VoteChoice; score: number | null; notes: string | null; discarded_at: string | null }
 type AssignmentRow = { id: string; member_id: string; email: string; vote: Vote | null }
 type SubTag = { tag_id: string; member_id: string }
+type LogRow = { id: string; from: Status; to: Status; who: string | null; reason: string | null; at: string }
 
 // Queue mode: /review/queue sends the reviewer to their next unvoted submission.
 export function ReviewQueue() {
@@ -44,6 +46,8 @@ type DetailData = {
   access: Access
   sub: Submission
   scoreRequired: boolean
+  resultsSent: boolean
+  log: LogRow[]
   assignments: AssignmentRow[]
   tags: { id: string; name: string }[]
   subTags: SubTag[]
@@ -58,7 +62,7 @@ type DetailData = {
 async function fetchDetail(
   projectId: string, submissionId: string,
 ): Promise<DetailData | { error: string }> {
-  const [access, s, p, a, t, st] = await Promise.all([
+  const [access, s, p, a, t, st, lg] = await Promise.all([
     loadAccess(projectId),
     supabase
       .from('submissions')
@@ -70,13 +74,18 @@ async function fetchDetail(
       .eq('id', submissionId)
       .eq('project_id', projectId)
       .maybeSingle(),
-    supabase.from('projects').select('score_required').eq('id', projectId).maybeSingle(),
+    supabase.from('projects').select('score_required, results_sent_at').eq('id', projectId).maybeSingle(),
     supabase
       .from('assignments')
       .select('id, member_id, member:project_members!assignments_member_id_fkey(email), votes(choice, score, notes, discarded_at)')
       .eq('submission_id', submissionId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
     supabase.from('submission_tags').select('tag_id, member_id').eq('submission_id', submissionId).is('discarded_at', null),
+    supabase
+      .from('decision_log')
+      .select('id, from_status, to_status, reason, created_at, changer:project_members!decision_log_changed_by_fkey(email)')
+      .eq('submission_id', submissionId)
+      .order('created_at', { ascending: false }),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   const d = s.data
@@ -87,6 +96,15 @@ async function fetchDetail(
   return {
     access,
     scoreRequired: p.data?.score_required ?? false,
+    resultsSent: !!p.data?.results_sent_at,
+    log: (lg.data ?? []).map((x) => ({
+      id: x.id,
+      from: x.from_status,
+      to: x.to_status,
+      who: one(x.changer)?.email ?? null,
+      reason: x.reason,
+      at: x.created_at,
+    })),
     sub: {
       id: d.id,
       title: d.act_title,
@@ -178,7 +196,7 @@ function ReviewDetail() {
     )
   }
   if (!data) return <p className="loading">Loading…</p>
-  const { access, sub, scoreRequired, assignments, tags, nextId, prevId, skipId, position } = data
+  const { access, sub, scoreRequired, resultsSent, log, assignments, tags, nextId, prevId, skipId, position } = data
 
   const mine = assignments.find((x) => x.member_id === access.memberId) ?? null
   const myVote = mine?.vote && !mine.vote.discarded_at ? mine.vote : null
@@ -256,6 +274,15 @@ function ReviewDetail() {
         </div>
 
         <aside className="detail-side">
+          {access.isManager && (
+            <DecisionForm
+              key={sub.status}
+              submissionId={sub.id}
+              status={sub.status}
+              resultsSent={resultsSent}
+              onSaved={() => setVersion((v) => v + 1)}
+            />
+          )}
           {canTag && (
             <ReviewForm
               ref={formRef}
@@ -302,6 +329,7 @@ function ReviewDetail() {
               {assignments.length === 0 ? 'No reviewers assigned yet.' : 'No votes yet.'}
             </p>
           )}
+          {log.length > 0 && <History log={log} />}
         </aside>
       </div>
       <ConfirmDialog
@@ -639,5 +667,105 @@ function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
         </div>
       )}
     </div>
+  )
+}
+
+const DECISIONS: Status[] = ['selected', 'waitlisted', 'not_selected']
+
+type DecisionFormProps = {
+  submissionId: string
+  status: Status
+  resultsSent: boolean
+  onSaved: () => void
+}
+
+// Managers set the final status, or move a decided submission back to
+// Pending Decision. Keyed by status, so a saved change starts a fresh form.
+function DecisionForm({ submissionId, status, resultsSent, onSaved }: DecisionFormProps) {
+  const [choice, setChoice] = useState<Status | null>(isFinal(status) ? status : null)
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function save(to: Status) {
+    setSaving(true)
+    setError(null)
+    const { error } = await supabase.rpc('set_submission_status', {
+      p_submission_id: submissionId,
+      p_status: to,
+      p_reason: reason.trim() || undefined,
+      p_expected_status: status,
+    })
+    setSaving(false)
+    if (error) setError(error.message)
+    else onSaved()
+  }
+
+  const changed = choice !== null && choice !== status
+  return (
+    <form
+      className="vote-form decision-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (changed) save(choice)
+      }}
+    >
+      <fieldset className="field">
+        <legend className="label">Decision</legend>
+        <div className="vote-choices">
+          {DECISIONS.map((c) => (
+            <label key={c} className={`choice vote-card vote-${c}`}>
+              <input
+                type="radio"
+                name="decision"
+                value={c}
+                aria-label={STATUS_LABELS[c]}
+                checked={choice === c}
+                onChange={() => setChoice(c)}
+              />
+              {STATUS_LABELS[c]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="field">
+        <label className="label" htmlFor="decision-reason">Reason (Optional)</label>
+        <div className="input wide">
+          <textarea id="decision-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      </div>
+      {resultsSent && isFinal(status) && changed && (
+        <p className="warn">Results were already emailed, so this will need a follow-up email.</p>
+      )}
+      <div className="row">
+        <button className="btn" type="submit" disabled={!changed || saving}>
+          {saving ? 'Saving…' : 'Save Decision'}
+        </button>
+        {isFinal(status) && (
+          <button type="button" className="textbtn" disabled={saving} onClick={() => save('pending_decision')}>
+            Reopen
+          </button>
+        )}
+      </div>
+      {error && <p className="error">{error}</p>}
+    </form>
+  )
+}
+
+// Every status change, newest first.
+function History({ log }: { log: LogRow[] }) {
+  return (
+    <section className="history">
+      <h2 className="subhead">History</h2>
+      <ol>
+        {log.map((x) => (
+          <li key={x.id}>
+            <span>{STATUS_LABELS[x.from]} → {STATUS_LABELS[x.to]}</span>
+            <span className="vote-who">{x.who ?? 'Automatic'} · {formatShortDate(x.at)}</span>
+            {x.reason && <p className="vote-notes">{x.reason}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }

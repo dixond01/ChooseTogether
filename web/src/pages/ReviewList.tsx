@@ -187,6 +187,7 @@ export default function ReviewList() {
             <span className="muted">You’ve voted on all your assignments.</span>
           )
         )}
+        <Link className="textbtn" to={`/projects/${projectId}/results`}>View Results</Link>
         {access.isManager && <AssignButton projectId={projectId} onDone={() => setVersion((v) => v + 1)} />}
       </div>
 

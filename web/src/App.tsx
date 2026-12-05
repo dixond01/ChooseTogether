@@ -10,6 +10,7 @@ import AdminRequests from './pages/AdminRequests'
 import PublicForm from './pages/PublicForm'
 import ReviewList from './pages/ReviewList'
 import ReviewDetail, { ReviewQueue } from './pages/ReviewDetail'
+import Results from './pages/Results'
 
 import { LOGO_URL } from './lib/format'
 
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/projects/:projectId" element={<Navigate to="review" replace />} />
           <Route path="/projects/:projectId/review" element={<RequireAuth><ReviewList /></RequireAuth>} />
           <Route path="/projects/:projectId/review/queue" element={<RequireAuth><ReviewQueue /></RequireAuth>} />
+          <Route path="/projects/:projectId/results" element={<RequireAuth><Results /></RequireAuth>} />
           <Route
             path="/projects/:projectId/review/:submissionId"
             element={<RequireAuth><ReviewDetail /></RequireAuth>}

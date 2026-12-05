@@ -467,6 +467,23 @@ fieldset:disabled .choice, fieldset:disabled .score label { cursor: default; opa
 .vote-who { font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .vote-notes { flex-basis: 100%; margin: 0; white-space: pre-wrap; font-size: 15px; }
 
+.decision-form .row { gap: 20px; }
+.decision-form .warn { margin: 0; }
+.history .subhead { margin-bottom: 14px; }
+.history ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.history li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+
+/* Results */
+.results-section { margin-bottom: 48px; }
+.results-head { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; margin-bottom: 14px; }
+.results-head .subhead { margin: 0; }
+.budget { font-size: 17px; }
+.budget.over { color: var(--error); }
+.results-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); max-width: 680px; }
+.results-list li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.results-list a { font-size: 17px; color: var(--ink); text-decoration: none; }
+.results-list a:hover { color: var(--plum); }
+
 @media (max-width: 960px) {
   .detail { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .detail-side { position: static; }
