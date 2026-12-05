@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
-import { buildArgs, convert, probe } from '../src/convert.mjs'
+import { buildArgs, choosePreset, convert, probe } from '../src/convert.mjs'
 import { convertedKey } from '../src/handler.mjs'
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
@@ -96,18 +96,30 @@ describe('audio', () => {
 })
 
 describe('arguments', () => {
-  const info = (width, height, fps) => ({ video: { index: 0, width, height, fps }, audio: { index: 1 } })
+  const info = (width, height, fps, duration = 60) => ({
+    duration, video: { index: 0, width, height, fps }, audio: { index: 1 },
+  })
 
-  test('1080p30 uses the veryfast preset at CRF 20 with fast start', () => {
-    const args = buildArgs('video', info(1920, 1080, 30), 'in', 'out.mp4').join(' ')
+  test('a 1080p30 video uses the veryfast preset at CRF 20 with fast start', () => {
+    const args = buildArgs('video', info(1920, 1080, 30, 233), 'in', 'out.mp4').join(' ')
     assert.match(args, /-preset veryfast/)
     assert.match(args, /-crf 20/)
     assert.match(args, /-movflags \+faststart/)
   })
 
-  test('4K or 60fps sources use a faster preset', () => {
-    assert.match(buildArgs('video', info(3840, 2160, 30), 'in', 'o').join(' '), /-preset superfast/)
-    assert.match(buildArgs('video', info(1920, 1080, 60), 'in', 'o').join(' '), /-preset superfast/)
+  test('longer or heavier videos get faster presets so they finish in time', () => {
+    assert.equal(choosePreset(info(1920, 1080, 30, 5 * 60)), 'veryfast')
+    assert.equal(choosePreset(info(1920, 1080, 30, 9 * 60)), 'superfast')
+    assert.equal(choosePreset(info(1920, 1080, 30, 13 * 60)), 'ultrafast')
+    assert.equal(choosePreset(info(1920, 1080, 30, 60 * 60)), 'ultrafast')
+    assert.equal(choosePreset(info(3840, 2160, 60, 60)), 'superfast')
+    assert.equal(choosePreset(info(3840, 2160, 30, 3 * 60)), 'ultrafast')
+    // Small videos count as 1080p30, since fixed costs dominate.
+    assert.equal(choosePreset(info(640, 360, 30, 5 * 60)), 'veryfast')
+  })
+
+  test('a video of unknown length gets a faster preset', () => {
+    assert.equal(choosePreset(info(1920, 1080, 30, null)), 'superfast')
   })
 
   test('safe mode uses the main profile', () => {

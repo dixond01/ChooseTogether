@@ -14,12 +14,21 @@ const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
 const MAX_SHORT_SIDE = 1080
 // x264 speed has to fit Lambda's 15 minutes. With "medium", iPhone 1080p30
 // video took 3.3-3.9x its own length, so a 3:53 video timed out (12/4).
-// "veryfast" is the default; sources bigger or faster than 1080p30 use the
-// next step up, since decoding and scaling them costs more.
-const PRESET = 'veryfast'
-const HEAVY_PRESET = 'superfast'
-const HEAVY_PIXELS = 1920 * 1080 * 1.2
-const HEAVY_FPS = 35
+// The form's length limit can't be trusted to keep videos short (a browser
+// that can't read the length sends none), so the preset is picked from an
+// estimate of the run time: the slowest (best) one that fits the budget.
+//
+// Seconds of Lambda time per second of 1080p30 video, including download and
+// upload. veryfast was measured (233s video in 375s); the others are estimates
+// from x264's usual speed ratios.
+const PRESETS = [
+  ['veryfast', 1.6],
+  ['superfast', 1.1],
+  ['ultrafast', 0.8],
+]
+// Lambda's 900s minus the handler's safety margin and some slack.
+const BUDGET_SECONDS = 720
+const BASE_RATE = 1920 * 1080 * 30
 
 export const OUTPUT = {
   video: { ext: 'mp4', mime: 'video/mp4' },
@@ -78,6 +87,17 @@ export async function probe(file, opts) {
   }
 }
 
+// The x264 preset for a video. Work is the length scaled by pixels per second
+// relative to 1080p30 (never less than 1080p30's, since decoding and the fixed
+// costs don't shrink much for small videos). Unknown length: assume it's long.
+export function choosePreset(info) {
+  const { width = 0, height = 0, fps = 0 } = info.video ?? {}
+  if (info.duration == null) return 'superfast'
+  const load = info.duration * Math.max(1, (width * height * (fps || 30)) / BASE_RATE)
+  const fit = PRESETS.find(([, rate]) => load * rate <= BUDGET_SECONDS)
+  return (fit ?? PRESETS[PRESETS.length - 1])[0]
+}
+
 // ffmpeg arguments for one conversion. Exported so tests can check them.
 export function buildArgs(kind, info, input, output, mode = 'standard') {
   const safe = mode === 'safe'
@@ -87,8 +107,7 @@ export function buildArgs(kind, info, input, output, mode = 'standard') {
 
   if (kind === 'video') {
     if (!info.video) throw new Error('The file has no video track')
-    const { width = 0, height = 0, fps = 0 } = info.video
-    const heavy = width * height > HEAVY_PIXELS || fps > HEAVY_FPS
+    const { fps = 0 } = info.video
     // Shrink only when the short side is over 1080; keep even dimensions for H.264.
     const scale =
       `scale=w='trunc(min(1\\,${MAX_SHORT_SIDE}/min(iw\\,ih))*iw/2)*2'` +
@@ -103,7 +122,7 @@ export function buildArgs(kind, info, input, output, mode = 'standard') {
       '-map', `0:${info.video.index}`,
       ...(info.audio ? ['-map', `0:${info.audio.index}`] : []),
       '-vf', filters.join(','),
-      '-c:v', 'libx264', '-crf', '20', '-preset', heavy ? HEAVY_PRESET : PRESET,
+      '-c:v', 'libx264', '-crf', '20', '-preset', choosePreset(info),
       ...(safe ? ['-profile:v', 'main', '-level:v', '4.0', '-fps_mode', 'cfr'] : ['-profile:v', 'high']),
       ...(info.audio ? ['-c:a', 'aac', '-b:a', '160k', '-ac', '2', ...(safe ? ['-ar', '48000'] : [])] : []),
       '-max_muxing_queue_size', '4096',
@@ -139,7 +158,8 @@ export async function convert(kind, input, output, { mode = 'standard', signal }
   if (info.video) {
     const v = info.video
     const length = info.duration == null ? '?' : `${Math.round(info.duration)}s`
-    console.log(`source: ${v.codec} ${v.pixFmt} ${v.width}x${v.height} ${Math.round(v.fps)}fps, ${length}`)
+    const preset = kind === 'video' ? `, preset ${choosePreset(info)}` : ''
+    console.log(`source: ${v.codec} ${v.pixFmt} ${v.width}x${v.height} ${Math.round(v.fps)}fps, ${length}${preset}`)
   }
   await run(FFMPEG, buildArgs(kind, info, input, output, mode), { signal })
   if (kind === 'image') return { duration: null }
