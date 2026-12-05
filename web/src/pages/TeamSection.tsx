@@ -2,21 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import type { Enums, Tables } from '../lib/database.types'
+import { INVITE_AS, inviteRole, type InviteAs } from '../lib/projectForm'
 
 type Member = Tables<'project_members'>
 
-// What a manager picks when inviting. Stored as role + in_review_rotation
-// (a member with rotation on is a Reviewer, off is a Viewer).
-type InviteAs = 'co_manager' | 'reviewer' | 'viewer'
-const INVITE_AS: [InviteAs, string][] = [
-  ['reviewer', 'Reviewer'],
-  ['viewer', 'Viewer'],
-  ['co_manager', 'Co-Manager'],
-]
-function toRole(a: InviteAs): { role: Exclude<Enums<'member_role'>, 'owner'>; inReviewRotation: boolean } {
-  if (a === 'co_manager') return { role: 'co_manager', inReviewRotation: false }
-  return { role: 'member', inReviewRotation: a === 'reviewer' }
-}
+const toRole = inviteRole
 
 // Managers who joined the review rotation also show as Reviewer.
 function roleLabel(m: Pick<Member, 'role' | 'in_review_rotation'>) {

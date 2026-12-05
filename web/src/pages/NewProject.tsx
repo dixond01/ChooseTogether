@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../auth/AuthProvider'
 import { callFunction } from '../lib/functions'
 import { SLUG_PATTERN, slugify } from '../lib/format'
-import { fieldTypeLabel } from '../lib/formFields'
+import { EMAIL_RE, fieldTypeLabel } from '../lib/formFields'
 import {
-  BLANK_FORM, PRESETS, PROJECT_TYPES, toSettings, type FieldDraft, type Form, type ProjectType, type SetForm,
+  BLANK_FORM, INVITE_AS, inviteLabel, PRESETS, PROJECT_TYPES, toSettings,
+  type FieldDraft, type Form, type InviteAs, type ProjectType, type SetForm, type TeamInvite,
 } from '../lib/projectForm'
 import {
   FileSettings, FormSettings, ProjectTypeChoices, ReviewIntro, ReviewSettings, ShowSettings, TagsHeading,
@@ -20,10 +22,11 @@ import { AddFieldRow, FieldEditor, MoveButtons } from './FormFieldsSection'
 // same settings, applied when an admin approves it (the database enforces
 // this; see the project_requests and project_types_and_setup migrations).
 
-type StepId = 'type' | 'basics' | 'form' | 'review' | 'files' | 'show'
+type StepId = 'type' | 'basics' | 'team' | 'form' | 'review' | 'files' | 'show'
 const STEPS: { id: StepId; label: string }[] = [
   { id: 'type', label: 'Project Type' },
   { id: 'basics', label: 'Basics' },
+  { id: 'team', label: 'Team' },
   { id: 'form', label: 'Submission Form' },
   { id: 'review', label: 'Reviewing' },
   { id: 'files', label: 'Files' },
@@ -35,11 +38,13 @@ const typeLabel = (t: ProjectType) => PROJECT_TYPES.find(([c]) => c === t)![1]
 
 export default function NewProject() {
   const navigate = useNavigate()
+  const { session } = useAuth()
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
   const [picked, setPicked] = useState(false) // a type has been chosen
   const [form, setForm] = useState<Form>(BLANK_FORM)
   const [fields, setFields] = useState<FieldDraft[]>([])
   const [tags, setTags] = useState<string[]>([])
+  const [invites, setInvites] = useState<TeamInvite[]>([])
   const [note, setNote] = useState('')
   // Settings changed away from the preset, so switching type would lose them.
   const [customized, setCustomized] = useState(false)
@@ -110,7 +115,7 @@ export default function NewProject() {
     setSaving(true)
     setError(null)
     const closes = new Date(form.closesAt).toISOString()
-    const settings = toSettings(form, fields, tags)
+    const settings = toSettings(form, fields, tags, invites)
 
     if (isAdmin) {
       const { data, error } = await supabase.rpc('create_project', {
@@ -119,16 +124,32 @@ export default function NewProject() {
         p_submissions_close_at: closes,
         p_settings: settings,
       })
-      setSaving(false)
       if (error) {
+        setSaving(false)
         if (error.code === '23505') {
           go('basics')
           setError('That form link is already taken.')
         } else setError(error.message)
         return
       }
-      // Next up is usually inviting the team.
-      navigate(`/projects/${data.id}/settings/team`)
+      // The database added the invitees to the team; email each a sign-in
+      // link (invite-member's resend, which checks we're a manager).
+      const failed: string[] = []
+      for (const i of invites) {
+        const res = await callFunction('invite-member', {
+          projectId: data.id,
+          email: i.email,
+          resend: true,
+          redirectTo: window.location.origin + import.meta.env.BASE_URL,
+        })
+        if (res.error) failed.push(i.email)
+      }
+      setSaving(false)
+      navigate(`/projects/${data.id}/settings/team`, {
+        state: failed.length
+          ? { notice: `The project was created, but sign-in emails failed for ${failed.join(', ')}. Use Resend to try again.` }
+          : undefined,
+      })
       return
     }
 
@@ -174,6 +195,13 @@ export default function NewProject() {
           </p>
         )}
         {step.id === 'review' && <ReviewIntro />}
+        {step.id === 'team' && (
+          <p className="section-intro">
+            {isAdmin
+              ? 'Everyone you add here gets a sign-in link by email as soon as you create the project.'
+              : 'Everyone you add here gets a sign-in link by email when your project is approved.'}
+          </p>
+        )}
 
         <form id="step-form" ref={stepForm} onSubmit={onNext}>
           <div className="fields">
@@ -268,6 +296,13 @@ export default function NewProject() {
               }}
             />
           </section>
+        )}
+        {step.id === 'team' && (
+          <DraftTeam
+            invites={invites}
+            ownerEmail={session?.user.email ?? ''}
+            onChange={setInvites}
+          />
         )}
         {step.id === 'review' && (
           <section className="subsection">
@@ -374,6 +409,89 @@ function DraftFields({ fields, onChange }: { fields: FieldDraft[]; onChange: (f:
           />
         </AddFieldRow>
       </ol>
+    </div>
+  )
+}
+
+// People to invite, before the project exists. The database adds them to the
+// team when the project is created; the sign-in emails go out then (or on approval).
+function DraftTeam({ invites, ownerEmail, onChange }: {
+  invites: TeamInvite[]
+  ownerEmail: string
+  onChange: (i: TeamInvite[]) => void
+}) {
+  const [email, setEmail] = useState('')
+  const [as, setAs] = useState<InviteAs>('reviewer')
+  const [error, setError] = useState<string | null>(null)
+
+  function add(e: FormEvent) {
+    e.preventDefault()
+    const clean = email.trim().toLowerCase()
+    if (!EMAIL_RE.test(clean)) return setError('Enter a valid email address.')
+    if (clean === ownerEmail.toLowerCase()) return setError('You’re the owner, so you’re already on the team.')
+    if (invites.some((i) => i.email === clean)) return setError(`${clean} is already on the list.`)
+    onChange([...invites, { email: clean, as }])
+    setEmail('')
+    setError(null)
+  }
+
+  return (
+    <div className="fields">
+      <form className="fields invite" onSubmit={add}>
+        <div className="field">
+          <label className="label" htmlFor="invite-email">Email</label>
+          <div className="input" style={{ maxWidth: 420 }}>
+            <input
+              id="invite-email"
+              type="email"
+              autoFocus
+              placeholder="name@example.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                setError(null)
+              }}
+            />
+          </div>
+        </div>
+        <div className="field">
+          <span className="label">Role</span>
+          <div className="choices" role="radiogroup">
+            {INVITE_AS.map(([code, label]) => (
+              <label key={code} className="choice">
+                <input type="radio" name="invite_as" checked={as === code} onChange={() => setAs(code)} />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="row">
+          <button className="btn" type="submit" disabled={!email.trim()}>Add to Team</button>
+          {error && <p className="error">{error}</p>}
+        </div>
+      </form>
+
+      <ul className="team">
+        <li>
+          <span className="team-email">{ownerEmail}</span>
+          <span className="team-role">Owner</span>
+        </li>
+        {invites.map((i) => (
+          <li key={i.email}>
+            <span className="team-email">{i.email}</span>
+            <span className="team-role">{inviteLabel(i.as)}</span>
+            <span className="team-actions">
+              <button
+                type="button"
+                className="textbtn"
+                onClick={() => onChange(invites.filter((x) => x.email !== i.email))}
+              >
+                Remove
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

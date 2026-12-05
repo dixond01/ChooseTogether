@@ -9,6 +9,7 @@
   - The requester is emailed the decision and sees it on their Projects page. They can **Remove** a denied request from that page; it's only hidden from them (`dismissed_at`), and admins keep the record.
   - Site admins (`site_admins`, added by hand in the SQL editor) can also create projects directly. Requests and requesters' emails are visible only to site admins and to the requester (RLS).
 - Team members join by **email invite**. A manager adds their email and role, and an Edge Function creates the `project_members` row and emails them a **Supabase magic link**. Everyone uses the same sign-in system; there are no custom invite tokens.
+- The owner can also list team emails and roles in the **Team** step of New Project. Those members are added when the project is created. Their magic links go out right after an admin creates it, or when an admin approves the request; the admin sees the list on the request first. The owner's own email is skipped.
   - Members never create a password or fill out an account form. Clicking the link signs them in.
   - If their session expires, they enter their email to get a new link.
   - **Permissions come from `project_members`, not from the link.** One email can be an owner in one project and a viewer in another.

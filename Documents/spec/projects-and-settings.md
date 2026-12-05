@@ -4,7 +4,7 @@ Each project has its own team, tags, form and settings. Managers can edit the se
 
 ## Creating a project
 
-New Project is step by step: **Project Type → Basics → Submission Form → Reviewing → Files → Show** (Show only for shows). Picking a type fills in that type's preset, and every later step shows those values ready to change. Once the basics are filled in, the owner can create the project from any step. Switching type after changing settings asks first, because it replaces them with the new type's preset.
+New Project is step by step: **Project Type → Basics → Team → Submission Form → Reviewing → Files → Show** (Show only for shows). Picking a type fills in that type's preset, and every later step shows those values ready to change. Once the basics are filled in, the owner can create the project from any step. Switching type after changing settings asks first, because it replaces them with the new type's preset.
 
 | Type (`project_type`) | Preset |
 |---|---|
@@ -13,7 +13,7 @@ New Project is step by step: **Project Type → Basics → Submission Form → R
 | Applications (`applications`) | Labels Application Title / About You / Applicant(s) / Supporting Document; 1 participant; file optional (image or document); scoring on. |
 | Custom (`other`) | The defaults in the table below. |
 
-Everything chosen is sent as one settings object: `create_project(..., p_settings)` for site admins, or saved on the project request and applied when an admin approves it. The database checks a request's settings when it's sent, so approval can't fail on a bad setting. Email templates start from the type's defaults (see `results-and-email.md`). Team invites are sent after the project exists.
+Everything chosen is sent as one settings object: `create_project(..., p_settings)` for site admins, or saved on the project request and applied when an admin approves it. The database checks a request's settings when it's sent, so approval can't fail on a bad setting. Email templates start from the type's defaults (see `results-and-email.md`). The Team step's emails and roles go in the settings object as `invites`; the members are added when the project is created, and their sign-in links are sent right away for an admin or when the request is approved (see `roles-and-auth.md`).
 
 | Setting | Default / example | Notes |
 |---|---|---|

@@ -42,6 +42,23 @@ export type FieldDraft = {
   options: string[] | null
 }
 
+// What a manager picks when inviting someone. Stored as role + in_review_rotation
+// (a member with rotation on is a Reviewer, off is a Viewer).
+export type InviteAs = 'co_manager' | 'reviewer' | 'viewer'
+export const INVITE_AS: [InviteAs, string][] = [
+  ['reviewer', 'Reviewer'],
+  ['viewer', 'Viewer'],
+  ['co_manager', 'Co-Manager'],
+]
+export function inviteRole(a: InviteAs): { role: 'co_manager' | 'member'; inReviewRotation: boolean } {
+  if (a === 'co_manager') return { role: 'co_manager', inReviewRotation: false }
+  return { role: 'member', inReviewRotation: a === 'reviewer' }
+}
+export const inviteLabel = (a: InviteAs) => INVITE_AS.find(([c]) => c === a)![1]
+
+// Someone to invite when the project is created (New Project's Team step).
+export type TeamInvite = { email: string; as: InviteAs }
+
 // Codes are stored; labels live only in the UI.
 export const PROJECT_TYPES: [ProjectType, string][] = [
   ['show', 'Show'],
@@ -192,7 +209,7 @@ export const PRESETS: Record<ProjectType, Preset> = {
 
 // The settings object create_project() and project requests take
 // (see apply_project_settings() in the database).
-export function toSettings(f: Form, fields: FieldDraft[], tags: string[]) {
+export function toSettings(f: Form, fields: FieldDraft[], tags: string[], invites: TeamInvite[] = []) {
   return {
     project_type: f.projectType,
     title_label: f.titleLabel.trim(),
@@ -213,5 +230,9 @@ export function toSettings(f: Form, fields: FieldDraft[], tags: string[]) {
     target_show_seconds: f.projectType === 'show' ? minutesToSeconds(f.targetMinutes) : null,
     fields,
     tags,
+    invites: invites.map((i) => {
+      const { role, inReviewRotation } = inviteRole(i.as)
+      return { email: i.email, role, in_review_rotation: inReviewRotation }
+    }),
   }
 }
