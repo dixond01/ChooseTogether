@@ -615,7 +615,8 @@ type TagEditorProps = {
 function TagEditor({ tags, myTags, setMyTags, otherTagIds }: TagEditorProps) {
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   if (tags.length === 0) return <p className="muted">This project has no tags yet.</p>
-  const available = tags.filter((t) => !myTags.includes(t.id))
+  // A tag is on the submission once: tags another reviewer added can't be added again.
+  const available = tags.filter((t) => !myTags.includes(t.id) && !otherTagIds.includes(t.id))
   return (
     <div className="fields tag-fields">
       <div className="field tag-edit">

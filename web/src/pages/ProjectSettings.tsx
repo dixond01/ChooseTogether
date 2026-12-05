@@ -10,7 +10,6 @@ import { FILE_REQUIREMENTS, MEDIA_KINDS, type FileRequirement, type MediaKind } 
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
-import ViewSwitch from '../components/ViewSwitch'
 
 type Project = Tables<'projects'>
 type Tag = Pick<Tables<'tags'>, 'id' | 'name'>
@@ -259,10 +258,6 @@ export default function ProjectSettings() {
       </aside>
 
       <main className="page">
-        <div className="page-top">
-          <span />
-          <ViewSwitch projectId={projectId} to="review" />
-        </div>
         <h1 className="page-title">{current.label}</h1>
         {current.id === 'team' ? (
           <TeamSection projectId={projectId} canEdit={canEdit} />

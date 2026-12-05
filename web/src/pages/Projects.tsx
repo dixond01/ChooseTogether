@@ -97,7 +97,7 @@ export default function Projects() {
           ))}
           {projects.map((p) => (
             <li key={p.id}>
-              <Link to={`/projects/${p.id}/review`}>
+              <Link to={`/projects/${p.id}`}>
                 <span className="pname">{p.name}</span>
                 <span className="muted">Closes {formatDeadline(p.submissions_close_at)}</span>
               </Link>
