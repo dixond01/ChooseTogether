@@ -503,6 +503,11 @@ isOneToOne: true
 "can_see_votes":
 { Args: { "p_submission_id": string }; Returns: boolean
                            },
+"claim_expired_originals":
+{ Args: { "p_limit"?: number }; Returns: {
+              "media_file_id": string,"original_key": string
+            }[]
+                           },
 "claim_job":
 { Args: { "p_job_id": string,"p_lease_seconds"?: number }; Returns: {
               "attempts": number,"job_id": string,"kind": Database["public"]['Enums']["media_kind"],"media_file_id": string,"mode": Database["public"]['Enums']["job_mode"],"needs_conversion": boolean,"original_deleted": boolean,"original_key": string,"original_mime": string,"original_size_bytes": number
@@ -706,6 +711,12 @@ isOneToOne: true
                            },
 "reorder_project_fields":
 { Args: { "p_ids": (string)[],"p_project_id": string }; Returns: undefined
+                           },
+"request_reprocess":
+{ Args: { "p_submission_id": string }; Returns: string
+                           },
+"restore_original":
+{ Args: { "p_media_file_id": string }; Returns: undefined
                            },
 "results_email_status":
 { Args: { "p_project_id": string }; Returns: {

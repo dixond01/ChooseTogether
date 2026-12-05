@@ -68,7 +68,7 @@ async function fetchDetail(
       .from('submissions')
       .select(`id, act_title, description, status,
                participants(name, position),
-               media_files(kind, processing_status, duration_seconds),
+               media_files(kind, processing_status, duration_seconds, original_deleted_at),
                submission_answers(value_text, value_number, value_bool, value_date, value_options,
                                   project_fields(label, position))`)
       .eq('id', submissionId)
@@ -260,7 +260,7 @@ function ReviewDetail() {
 
       <div className="detail">
         <div className="detail-main">
-          {sub.media && <Player submissionId={sub.id} media={sub.media} />}
+          {sub.media && <Player projectId={projectId} submissionId={sub.id} media={sub.media} />}
 
           <dl className="detail-info">
             <dt>Description</dt>

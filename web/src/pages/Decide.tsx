@@ -54,7 +54,7 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       .from('submissions')
       .select(`id, act_title, description, status,
                participants(name, position),
-               media_files(kind, processing_status, duration_seconds),
+               media_files(kind, processing_status, duration_seconds, original_deleted_at),
                submission_answers(value_text, value_number, value_bool, value_date, value_options,
                                   project_fields(label, position))`)
       .eq('id', submissionId)
@@ -267,7 +267,7 @@ function Decide() {
 
       <div className="decide-act">
         <div className="decide-media">
-          {sub.media ? <Player submissionId={sub.id} media={sub.media} /> : <div className="player empty">No File</div>}
+          {sub.media ? <Player projectId={projectId} submissionId={sub.id} media={sub.media} /> : <div className="player empty">No File</div>}
         </div>
         <div className="decide-info">
           <h1 className="decide-title">{sub.title}</h1>

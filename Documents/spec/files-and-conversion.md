@@ -32,8 +32,10 @@
   - has the worker convert again from the original, with "safe mode" (more compatible) settings
   - replaces the old converted file
 - Allow only **one open job per submission** (a database constraint). Extra clicks do nothing.
+- Shown under videos and audio only: text and ordinary images are shown from the original, so there is nothing to convert again.
 - If the original has been deleted, the button is disabled with the note *"Original file was deleted; contact the organizer at {email}."*
 
 ## Retention
 - The original-file retention setting is in `projects-and-settings.md`. The default is keep until results are sent.
-- The worker deletes originals only when the setting allows it and the conversion is `ready`.
+- The 5-minute sweep (`sweep-jobs`) deletes originals only when the setting allows it, the file has its own converted copy (`ready`, and not shown from the original itself), and no job is open. *Keep until results are sent* is per act: its original goes once a results email for it was sent.
+- The sweep marks `original_deleted_at` first, which turns Reprocess off, then deletes from R2. If R2 refuses, the mark is undone and the next sweep tries again.
