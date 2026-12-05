@@ -1,6 +1,6 @@
-# ChooseTogether ERD (v1)
+# ChooseTogether ERD
 
-Postgres on Supabase. `auth.users` is Supabase's built-in user table. Everyone on a team, owners and invited members alike, signs in with a magic link. Their permissions come from `project_members`, matched by email. Performers never sign in.
+Postgres on Supabase. `auth.users` is Supabase's built-in user table. Everyone on a team, owners and invited members alike, signs in with a magic link. Their permissions come from `project_members`, matched by email. Performers never sign in. New projects need a site admin's approval (`project_requests`, `site_admins`).
 
 The schema is split into four areas. The overview shows how they connect, and each section below has the full columns for its tables. Tables from another area appear as small stubs (just `id`) so the links are clear.
 
@@ -10,6 +10,8 @@ The schema is split into four areas. The overview shows how they connect, and ea
 flowchart LR
     subgraph People["1. People & Projects"]
         auth_users --> project_members
+        auth_users --> project_requests
+        auth_users --> site_admins
         projects --> project_members
         projects --> tags
         projects --> project_fields
@@ -27,7 +29,7 @@ flowchart LR
         decision_log
         reviewer_changes
     end
-    subgraph Results["4. Results & Timeline"]
+    subgraph Results["4. Results & Timeline (timeline not built)"]
         email_templates
         email_log
         timelines --> timeline_items
@@ -56,16 +58,41 @@ erDiagram
     PROJECTS ||--|{ PROJECT_MEMBERS : has
     PROJECTS ||--o{ TAGS : defines
     PROJECTS ||--o{ PROJECT_FIELDS : "adds to form"
+    PROJECT_MEMBERS ||--o{ TAGS : "added by"
+    AUTH_USERS ||--o| SITE_ADMINS : "may be"
+    AUTH_USERS ||--o{ PROJECT_REQUESTS : requests
+    PROJECTS ||--o| PROJECT_REQUESTS : "created from"
 
     AUTH_USERS {
         uuid id PK
         text email
+    }
+    SITE_ADMINS {
+        uuid user_id PK, FK "added by hand, approves project requests"
+        timestamptz added_at
+    }
+    PROJECT_REQUESTS {
+        uuid id PK
+        uuid user_id FK "the requester, owner if approved"
+        citext email
+        text project_name
+        text slug
+        timestamptz submissions_close_at
+        text note
+        jsonb settings "project type and setup answers"
+        request_status status "pending | approved | denied"
+        text decision_note
+        timestamptz decided_at
+        uuid project_id FK "set when approved"
+        timestamptz dismissed_at "requester hid a denied request"
+        timestamptz created_at
     }
     PROJECTS {
         uuid id PK
         text name
         text slug UK "public form URL"
         timestamptz submissions_close_at
+        project_type project_type "show | contest | applications | other"
         int max_participants "null = no limit"
         int max_duration_seconds "null = no limit"
         int reviewers_per_submission "default 2"
@@ -82,8 +109,9 @@ erDiagram
         text file_label "default Choose One File"
         file_requirement file_requirement "required | optional | none"
         media_kind_array accepted_kinds "at least one"
-        bool show_enabled "Show settings on/off"
+        bool show_enabled "read-only copy of project_type = show"
         timestamptz results_sent_at
+        timestamptz results_sending_until "send lock while results go out"
         timestamptz auto_assigned_at "set by the deadline run"
         timestamptz created_at
     }
@@ -101,16 +129,18 @@ erDiagram
         uuid id PK
         uuid project_id FK
         citext name "UK with project_id, case-insensitive"
+        uuid created_by FK "null if they left or from before authors"
+        timestamptz created_at
     }
     PROJECT_FIELDS {
         uuid id PK
         uuid project_id FK
         text label
-        field_type type "short_text | long_text | number | choice | checkbox | date"
+        field_type type "short_text | long_text | number | choice | multi_choice | checkbox | date"
         bool required
         int position "UK with project_id, form order"
         text placeholder "text and number types only"
-        text_array options "choice only, at least 2"
+        text_array options "choice and multi_choice, at least 2"
         timestamptz archived_at "set = hidden from the form"
         timestamptz created_at
     }
@@ -144,7 +174,7 @@ erDiagram
         text act_title "label set per project"
         text description "label set per project"
         submission_status status "submitted ... not_selected"
-        submission_status last_emailed_status "for follow-up flag"
+        submission_status last_emailed_status "unused, see email_log"
         timestamptz agreed_at
         timestamptz submitted_at
     }
@@ -165,6 +195,7 @@ erDiagram
         numeric value_number "number"
         bool value_bool "checkbox"
         date value_date "date"
+        text_array value_options "multi_choice"
     }
     MEDIA_FILES {
         uuid id PK
@@ -173,7 +204,7 @@ erDiagram
         text original_key "R2 object key"
         text original_mime "uploaded file type, e.g. video/quicktime"
         bigint original_size_bytes
-        timestamptz original_deleted_at
+        timestamptz original_deleted_at "set by retention, turns Reprocess off"
         text converted_key
         int duration_seconds
         processing_status processing_status "pending | ready | failed"
@@ -231,7 +262,7 @@ erDiagram
         text notes
         timestamptz voted_at
         timestamptz updated_at
-        timestamptz discarded_at "set if a manager discards on removal"
+        timestamptz discarded_at "reserved, not set yet"
     }
     SUBMISSION_TAGS {
         uuid submission_id PK, FK
@@ -273,7 +304,7 @@ erDiagram
     PROJECTS ||--o{ EMAIL_TEMPLATES : has
     SUBMISSIONS ||--o{ EMAIL_LOG : "emails sent"
     PROJECT_MEMBERS ||--o{ EMAIL_LOG : sends
-    PROJECTS ||--o{ TIMELINES : "drafts (stretch)"
+    PROJECTS ||--o{ TIMELINES : "drafts (stretch, not built)"
     TIMELINES ||--o{ TIMELINE_ITEMS : contains
     SUBMISSIONS ||--o{ TIMELINE_ITEMS : "placed as"
 
@@ -292,6 +323,7 @@ erDiagram
         submission_status status "UK with project_id"
         text subject
         text body
+        timestamptz updated_at
     }
     EMAIL_LOG {
         uuid id PK
@@ -334,7 +366,7 @@ erDiagram
 - **One open processing job per file:** a partial unique index on `processing_jobs(media_file_id) WHERE status IN ('awaiting_upload','queued','running')`.
 - **Job lifecycle:** `awaiting_upload` (created at submit) → `queued` (upload complete) → `running` (claimed by Lambda) → `done` or `failed`. The sweep only touches `queued` and `running`, so it never sends Lambda after a file that hasn't finished uploading.
 - **No duplicate reviewers:** `UNIQUE(submission_id, member_id)` on `assignments`.
-- **Reviewer changes keep history:** a swap (or a reviewer leaving the rotation) deletes the old assignment, but `reviewer_changes` (append-only, managers only) keeps who changed, by whom, why, and the vote it removed. Swapping someone back restores that vote. A reviewer a manager swapped off is never auto-assigned back to that act.
+- **Reviewer changes keep history:** a swap (or a reviewer leaving the rotation or the team) deletes the old assignment, but `reviewer_changes` (append-only, managers only) keeps who changed, by whom, why, and the vote it removed. Swapping someone back restores that vote. A reviewer a manager swapped off is never auto-assigned back to that act.
 - **One vote per assignment:** `UNIQUE(assignment_id)` on `votes`. Votes hang off assignments, so a demoted reviewer's completed votes survive.
 - **Votes are editable** (updates `updated_at`) until a manager sets the submission's final status. After that they're read-only. There's no vote history table.
 - **Conflict check:** assignment skips a member whose `email` matches any `participant_emails.email` on that submission.
@@ -345,12 +377,14 @@ erDiagram
   - Answers are final (no updates). A field's type never changes, options with answers can only be added to, and a field with answers can't be deleted (foreign key), only hidden with `archived_at`.
   - Required custom fields are checked by the submit Edge Function and in the browser, like the participant email rule.
 - **Combined tags:** `SELECT DISTINCT tag_id FROM submission_tags WHERE submission_id = ? AND discarded_at IS NULL`.
-- **Decision log is append-only.** Every change to `submissions.status` inserts a row, ideally from a trigger.
-- **Follow-up flag:** `status <> last_emailed_status` after results are sent.
+- **Decision log is append-only.** A trigger on `submissions.status` inserts a row for every change, with the manager (or null for the decision rule) and a reason.
+- **Follow-ups come from the email log:** `follow_ups_needed()` lists each recipient whose last email named a different status than the act has now. Nothing is stored, so changing back clears it.
+- **Email log is complete:** an act with any `email_log` row can't be deleted, and sending results or follow-ups takes a per-project lock (`results_sending_until`).
 - **Privacy:** participant emails live in their own 1-to-1 table, `participant_emails`, whose RLS policy allows only managers to read it. Reviewers and viewers can read `participants` (names) but get no rows from `participant_emails`. A participant without an email has no row there.
-- **Removing a member** is soft: set `revoked_at`, so their invite link stops working, and their unfinished assignments are reassigned. The manager chooses whether to **keep or discard** their completed votes and tags.
-  - Discarding sets `discarded_at` instead of deleting, so history stays intact.
-  - Discarded votes and tags don't count toward decisions or combined tags.
-  - Affected submissions get a replacement reviewer to fill the missing vote.
-- **Timeline drafts:** a project can have many labeled `timelines`. At most one is marked official (partial unique index on `timelines(project_id) WHERE is_official`), and that's the one the team sees by default. An act appears at most once per timeline (`UNIQUE(timeline_id, submission_id)`).
+- **Removing a member** is soft: set `revoked_at`, so their access stops at once (RLS), even with a valid session.
+  - A trigger hands their acts that still need their vote to the next free reviewer and logs it in `reviewer_changes` ("Left the team"). If no one is free the act is left a reviewer short.
+  - Votes and tags they already gave stay and keep counting. (`discarded_at` on votes and tags is there for a later "discard their votes" option.)
+- **Deleting** goes through server functions so R2 files go too: `delete_submission()` (managers, blocked once emailed) and `delete_project()` (owner only; the direct delete policy was dropped). Rows cascade; the Edge Function then deletes the returned R2 keys.
+- **Retention:** the 5-minute sweep deletes originals the project's `retention_policy` no longer keeps (only when a converted copy exists and no job is open), setting `original_deleted_at` first.
+- **Timeline drafts (stretch, not built yet):** a project can have many labeled `timelines`. At most one is marked official (partial unique index on `timelines(project_id) WHERE is_official`), and that's the one the team sees by default. An act appears at most once per timeline (`UNIQUE(timeline_id, submission_id)`).
 - `citext` is a case-insensitive text type, so `Sam@x.com` = `sam@x.com`.
