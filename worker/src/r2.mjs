@@ -6,7 +6,7 @@
 import { createReadStream, createWriteStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 
 let client
 
@@ -43,4 +43,8 @@ export async function upload(file, key, contentType, { signal } = {}) {
     ContentLength: size,
     ContentType: contentType,
   }), { abortSignal: signal })
+}
+
+export async function remove(key) {
+  await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }))
 }

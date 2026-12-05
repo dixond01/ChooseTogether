@@ -8,6 +8,8 @@
 //   4. Upload the result to converted/<project>/<file>.<ext>, replacing any
 //      earlier conversion.
 //   5. finish_job: done (with the real duration) or failed (with the error).
+//      If a manager deleted the submission meanwhile, the job is gone, so
+//      the upload from step 4 is removed again.
 //
 // It never throws after claiming: errors are recorded on the job instead, so
 // AWS doesn't retry a file that will fail the same way again. Stuck jobs
@@ -20,7 +22,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import { OUTPUT, convert } from './convert.mjs'
-import { download, upload } from './r2.mjs'
+import { download, remove, upload } from './r2.mjs'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Longer than Lambda's 15-minute limit, so the sweep only takes over from a
@@ -49,6 +51,7 @@ export function convertedKey(originalKey, ext) {
   return `converted/${base}.${ext}`
 }
 
+// Returns false when the result wasn't recorded.
 async function finish(jobId, result) {
   const { data, error } = await supabase().rpc('finish_job', {
     p_job_id: jobId,
@@ -59,6 +62,13 @@ async function finish(jobId, result) {
   })
   if (error) console.error(`job ${jobId}: finish_job failed`, error.message)
   else if (data === false) console.warn(`job ${jobId}: no longer running; result not recorded`)
+  return !error && data !== false
+}
+
+// The job row cascades away when its submission is deleted.
+async function jobGone(jobId) {
+  const { data, error } = await supabase().from('processing_jobs').select('id').eq('id', jobId).maybeSingle()
+  return !error && !data
 }
 
 export async function handler(event, context) {
@@ -104,7 +114,11 @@ export async function handler(event, context) {
     const key = convertedKey(job.original_key, out.ext)
     await upload(output, key, out.mime, { signal })
 
-    await finish(jobId, { ok: true, convertedKey: key, duration })
+    if (!(await finish(jobId, { ok: true, convertedKey: key, duration })) && (await jobGone(jobId))) {
+      await remove(key)
+      console.log(`job ${jobId}: submission was deleted; removed ${key}`)
+      return { status: 'deleted' }
+    }
     console.log(`job ${jobId}: done in ${Math.round((Date.now() - started) / 1000)}s -> ${key}`)
     return { status: 'done', key, duration }
   } catch (e) {

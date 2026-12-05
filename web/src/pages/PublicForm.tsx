@@ -9,7 +9,7 @@ import { LOGO_URL } from '../lib/format'
 import { Turnstile } from '../components/Turnstile'
 import {
   acceptAttr, checkFile, formatDuration, formatSize, kindOf, readDuration, toPayload, validate,
-  type Draft, type Errors, type PublicField, type PublicForm as Form,
+  type AnswerValue, type Draft, type Errors, type PublicField, type PublicForm as Form,
 } from '../lib/formFields'
 
 let nextKey = 1
@@ -443,9 +443,9 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
 
 type CustomProps = {
   field: PublicField
-  value: string | boolean | undefined
+  value: AnswerValue | undefined
   error?: string
-  onChange: (v: string | boolean) => void
+  onChange: (v: AnswerValue) => void
 }
 
 function CustomField({ field: f, value, error, onChange }: CustomProps) {
@@ -463,6 +463,30 @@ function CustomField({ field: f, value, error, onChange }: CustomProps) {
         </label>
         {error && <p className="error">{error}</p>}
       </div>
+    )
+  }
+
+  if (f.type === 'multi_choice') {
+    const picks = Array.isArray(value) ? value : []
+    return (
+      <fieldset className="field">
+        <legend className="label">{label}</legend>
+        <div className="choices">
+          {(f.options ?? []).map((o, i) => (
+            <label key={o} className="choice">
+              <input
+                type="checkbox"
+                id={i === 0 ? id : undefined}
+                aria-invalid={i === 0 ? !!error : undefined}
+                checked={picks.includes(o)}
+                onChange={(e) => onChange(e.target.checked ? [...picks, o] : picks.filter((p) => p !== o))}
+              />
+              {o}
+            </label>
+          ))}
+        </div>
+        {error && <p className="error">{error}</p>}
+      </fieldset>
     )
   }
 

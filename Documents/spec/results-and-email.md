@@ -1,7 +1,9 @@
 # Results and Email
 
 ## Templates
-- An editable template per final status (Selected, Waitlisted, Not Selected), prefilled with default text.
+- An editable template per final status (Selected, Waitlisted, Not Selected), prefilled with default text for the project's type: shows talk about acts, contests about entries, applications about applications, and custom projects about submissions.
+- Changing the project type rewords only the templates still on the old type's default text. Edited templates are kept.
+- In the editor, the `{act_title}` chip shows the project's own title label (e.g. "Entry Title").
 - Placeholders: `{participant_name}`, `{act_title}`, `{project_name}`, `{organizer_email}`.
 
 ## Sending

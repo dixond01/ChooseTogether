@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import type { Tables } from '../lib/database.types'
 import { formatDeadline } from '../lib/format'
+import { PROJECT_TYPES } from '../lib/projectForm'
 
 type Request = Tables<'project_requests'>
 
@@ -11,6 +12,12 @@ const STATUS_LABEL: Record<Request['status'], string> = {
   pending: 'Waiting',
   approved: 'Approved',
   denied: 'Not Approved',
+}
+
+// The type chosen with the request (older requests have none: Custom).
+function typeLabel(settings: Request['settings']) {
+  const code = (settings as { project_type?: string } | null)?.project_type ?? 'other'
+  return PROJECT_TYPES.find(([c]) => c === code)?.[1] ?? 'Custom'
 }
 
 // Site admins approve or deny project requests. RLS only returns requests to
@@ -122,6 +129,8 @@ function PendingRequest({ request: r, onDecided }: { request: Request; onDecided
       <dl className="request-facts">
         <dt>Requested By</dt>
         <dd><a href={`mailto:${r.email}`}>{r.email}</a></dd>
+        <dt>Type</dt>
+        <dd>{typeLabel(r.settings)}</dd>
         <dt>Form Link</dt>
         <dd>/f/{r.slug}</dd>
         <dt>Closes</dt>

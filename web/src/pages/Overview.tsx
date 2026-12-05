@@ -31,7 +31,7 @@ async function fetchOverview(projectId: string): Promise<OverviewData | { error:
   const [p, s] = await Promise.all([
     supabase
       .from('projects')
-      .select('name, submissions_close_at, show_enabled, target_show_seconds')
+      .select('name, submissions_close_at, project_type, target_show_seconds')
       .eq('id', projectId)
       .maybeSingle(),
     supabase
@@ -86,7 +86,7 @@ async function fetchOverview(projectId: string): Promise<OverviewData | { error:
   return {
     name: p.data.name,
     closesAt: p.data.submissions_close_at,
-    targetSeconds: p.data.show_enabled ? p.data.target_show_seconds : null,
+    targetSeconds: p.data.project_type === 'show' ? p.data.target_show_seconds : null,
     total: s.data.length,
     pending,
     notAssigned,

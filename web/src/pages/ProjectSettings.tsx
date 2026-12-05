@@ -2,11 +2,14 @@ import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import type { Enums, Tables, TablesUpdate } from '../lib/database.types'
-import {
-  formatDeadline, formatShortDate, publicFormUrl, SLUG_PATTERN, toLocalInput,
-} from '../lib/format'
+import { formatDeadline, formatShortDate, publicFormUrl, SLUG_PATTERN } from '../lib/format'
 import { isTemplateDirty, type Drafts, type Template } from '../lib/emailTemplates'
-import { FILE_REQUIREMENTS, MEDIA_KINDS, type FileRequirement, type MediaKind } from '../lib/formFields'
+import {
+  minutesToSeconds, splitKinds, toForm, LABEL_KEYS, type Form, type SetForm,
+} from '../lib/projectForm'
+import {
+  FileSettings, FormSettings, ProjectTypeChoices, ReviewIntro, ReviewSettings, ShowSettings, TagsHeading,
+} from '../components/SettingsFields'
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
@@ -34,35 +37,10 @@ function toTag(r: TagRow): Tag {
   }
 }
 
-// Editable values, as the inputs hold them. Converted to/from DB columns below.
-type Form = {
-  name: string
-  slug: string
-  closesAt: string // datetime-local value
-  limitParticipants: boolean
-  maxParticipants: string
-  maxMinutes: string
-  agreement: string
-  titleLabel: string
-  descriptionLabel: string
-  participantLabel: string
-  participantsLabel: string
-  fileLabel: string
-  fileRequirement: FileRequirement
-  acceptedKinds: string // comma list in MEDIA_KINDS order, so it compares as a plain value
-  reviewers: number
-  decisionRule: Enums<'decision_rule'>
-  scoreRequired: boolean
-  retention: Enums<'retention_policy'>
-  graceDays: string
-  targetMinutes: string
-  showEnabled: boolean
-}
-
 type SectionId = 'basics' | 'team' | 'form' | 'review' | 'emails' | 'files' | 'show'
 
 const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form)[] }[] = [
-  { id: 'basics', label: 'Basics', save: 'Save Basics', keys: ['name', 'slug', 'closesAt', 'showEnabled'] },
+  { id: 'basics', label: 'Basics', save: 'Save Basics', keys: ['name', 'slug', 'closesAt', 'projectType'] },
   { id: 'team', label: 'Team', keys: [] }, // each invite/removal saves on its own
   {
     id: 'form', label: 'Submission Form', save: 'Save Form Settings',
@@ -77,64 +55,8 @@ const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form
   { id: 'show', label: 'Show', save: 'Save Show Settings', keys: ['targetMinutes'] },
 ]
 
-// Codes are stored; labels live only in the UI.
-const DECISION_RULES: [Enums<'decision_rule'>, string][] = [
-  ['any_disagreement_to_owner', 'Owner Decides'],
-  ['majority', 'Majority Wins'],
-]
-const RETENTION: [Enums<'retention_policy'>, string][] = [
-  ['until_results_sent', 'Keep Until Results Are Sent'],
-  ['after_conversion', 'Delete After Conversion'],
-  ['forever', 'Keep Forever'],
-]
 // Sections merged into others keep working as old links.
 const MOVED: Record<string, SectionId> = { fields: 'form', tags: 'review' }
-const MAX_REVIEWERS = 10
-
-const LABEL_KEYS = ['titleLabel', 'descriptionLabel', 'participantLabel', 'participantsLabel', 'fileLabel'] as const
-const LABEL_NAMES: Record<(typeof LABEL_KEYS)[number], string> = {
-  titleLabel: 'Title',
-  descriptionLabel: 'Description',
-  participantLabel: 'One Participant',
-  participantsLabel: 'Several Participants',
-  fileLabel: 'Choose One File',
-}
-
-function toForm(p: Project): Form {
-  return {
-    name: p.name,
-    slug: p.slug,
-    closesAt: toLocalInput(p.submissions_close_at),
-    limitParticipants: p.max_participants !== null,
-    maxParticipants: String(p.max_participants ?? 6),
-    maxMinutes: p.max_duration_seconds ? String(p.max_duration_seconds / 60) : '',
-    agreement: p.agreement_text ?? '',
-    titleLabel: p.title_label,
-    descriptionLabel: p.description_label,
-    participantLabel: p.participant_label,
-    participantsLabel: p.participants_label,
-    fileLabel: p.file_label,
-    fileRequirement: p.file_requirement,
-    acceptedKinds: joinKinds(p.accepted_kinds),
-    reviewers: p.reviewers_per_submission,
-    decisionRule: p.decision_rule,
-    scoreRequired: p.score_required,
-    retention: p.retention_policy,
-    graceDays: String(p.retention_grace_days),
-    targetMinutes: p.target_show_seconds ? String(p.target_show_seconds / 60) : '',
-    showEnabled: p.show_enabled,
-  }
-}
-
-function joinKinds(kinds: MediaKind[]) {
-  return MEDIA_KINDS.map(([k]) => k).filter((k) => kinds.includes(k)).join(',')
-}
-const splitKinds = (v: string) => (v ? v.split(',') : []) as MediaKind[]
-const acceptsTimed = (f: Form) =>
-  f.fileRequirement !== 'none' && splitKinds(f.acceptedKinds).some((k) => k === 'video' || k === 'audio')
-
-// Blank = null (no limit / not set). Minutes are stored as whole seconds.
-const minutesToSeconds = (v: string) => (v.trim() === '' ? null : Math.round(Number(v) * 60))
 
 function toUpdate(section: SectionId, f: Form): TablesUpdate<'projects'> {
   switch (section) {
@@ -143,7 +65,7 @@ function toUpdate(section: SectionId, f: Form): TablesUpdate<'projects'> {
         name: f.name.trim(),
         slug: f.slug,
         submissions_close_at: new Date(f.closesAt).toISOString(),
-        show_enabled: f.showEnabled,
+        project_type: f.projectType,
       }
     case 'form':
       return {
@@ -236,8 +158,8 @@ export default function ProjectSettings() {
   if (!project || !form || !saved) return <p className="loading">Loading…</p>
   // Settings are for managers; everyone else reviews.
   if (!canEdit) return <Navigate to={`/projects/${projectId}/review`} replace />
-  // Show settings appear once they're turned on (and saved) in Basics.
-  const visibleSections = SECTIONS.filter((s) => s.id !== 'show' || saved.showEnabled)
+  // Show settings are for shows (the type saved in Basics).
+  const visibleSections = SECTIONS.filter((s) => s.id !== 'show' || saved.projectType === 'show')
   if (!visibleSections.includes(current)) return <Navigate to={`/projects/${projectId}/settings`} replace />
 
   const isDirty = (id: SectionId) =>
@@ -247,11 +169,29 @@ export default function ProjectSettings() {
   const closed = new Date(project.submissions_close_at) < new Date()
 
   function onSaved(p: Project, keys: (keyof Form)[]) {
+    // A new type rewords the templates nobody has edited (a database trigger),
+    // so reload them, keeping any unsaved template edits.
+    if (p.project_type !== project?.project_type) reloadTemplates()
     const fresh = toForm(p)
     setProject(p)
     setSaved(fresh)
     // Only reset this section's inputs; other sections keep their unsaved edits.
     setForm((f) => ({ ...f!, ...pick(fresh, keys) }))
+  }
+
+  async function reloadTemplates() {
+    const { data } = await supabase.from('email_templates').select('id, status, subject, body').eq('project_id', projectId)
+    if (!data) return
+    setDrafts((d) =>
+      Object.fromEntries(
+        data.map((t) => {
+          const old = templates.find((x) => x.status === t.status)
+          const edited = old && isTemplateDirty(old, d)
+          return [t.status, edited ? d[t.status] : { subject: t.subject, body: t.body }]
+        }),
+      ),
+    )
+    setTemplates(data)
   }
 
   return (
@@ -279,6 +219,7 @@ export default function ProjectSettings() {
 
       <main className="page">
         <h1 className="page-title">{current.label}</h1>
+        {current.id === 'review' && <ReviewIntro />}
         {current.id === 'team' ? (
           <TeamSection projectId={projectId} canEdit={canEdit} />
         ) : current.id === 'emails' ? (
@@ -290,6 +231,8 @@ export default function ProjectSettings() {
             canEdit={canEdit}
             projectName={project.name}
             organizerEmail={organizerEmail}
+            projectType={project.project_type}
+            titleLabel={project.title_label}
           />
         ) : (
           <SectionForm
@@ -312,7 +255,7 @@ export default function ProjectSettings() {
         )}
         {current.id === 'review' && (
           <section className="subsection">
-            <h2 className="subhead">Tags</h2>
+            <TagsHeading />
             <TagsSection projectId={projectId} tags={tags} setTags={setTags} canEdit={canEdit} />
           </section>
         )}
@@ -341,7 +284,7 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
   const [editingDeadline, setEditingDeadline] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  function set<K extends keyof Form>(key: K, value: Form[K]) {
+  const set: SetForm = (key, value) => {
     setForm((f) => ({ ...f!, [key]: value }))
     setMessage(null)
   }
@@ -443,241 +386,18 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
               </div>
 
               <div className="field">
-                <span className="label">Show Planning</span>
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={form.showEnabled}
-                    onChange={(e) => set('showEnabled', e.target.checked)}
-                  />
-                  Enable Show Settings
-                </label>
+                <span className="label">Project Type</span>
+                <ProjectTypeChoices value={form.projectType} onChange={(t) => set('projectType', t)} />
               </div>
             </>
           )}
 
           {section.id === 'form' && (
-            <>
-              <div className="field">
-                <span className="label">File Upload</span>
-                <div className="choices" role="radiogroup">
-                  {FILE_REQUIREMENTS.map(([code, label]) => (
-                    <label key={code} className="choice">
-                      <input
-                        type="radio"
-                        name="file_requirement"
-                        checked={form.fileRequirement === code}
-                        onChange={() => set('fileRequirement', code)}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              {form.fileRequirement !== 'none' && (
-                <div className="field">
-                  <span className="label">Accepted Files</span>
-                  <div className="choices">
-                    {MEDIA_KINDS.map(([kind, label]) => {
-                      const kinds = splitKinds(form.acceptedKinds)
-                      const on = kinds.includes(kind)
-                      return (
-                        <label key={kind} className="choice">
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            // At least one kind stays selected.
-                            disabled={on && kinds.length === 1}
-                            onChange={() =>
-                              set('acceptedKinds', joinKinds(on ? kinds.filter((k) => k !== kind) : [...kinds, kind]))
-                            }
-                          />
-                          {label}
-                        </label>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-              <div className="pair">
-                <div className="field">
-                  <span className="label">Participants per Submission</span>
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={form.limitParticipants}
-                      onChange={(e) => set('limitParticipants', e.target.checked)}
-                    />
-                    Set a Limit
-                  </label>
-                  {form.limitParticipants && (
-                    <div className="input narrow" style={{ width: 170 }}>
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        aria-label="Max participants"
-                        value={form.maxParticipants}
-                        onChange={(e) => set('maxParticipants', e.target.value)}
-                      />
-                      <span className="unit">people</span>
-                    </div>
-                  )}
-                </div>
-                <div className="field" hidden={!acceptsTimed(form)}>
-                  <label className="label" htmlFor="len">Max Video / Audio Length</label>
-                  <div className="input narrow">
-                    <input
-                      id="len"
-                      type="number"
-                      min={0.5}
-                      step="any"
-                      placeholder="None"
-                      value={form.maxMinutes}
-                      onChange={(e) => set('maxMinutes', e.target.value)}
-                    />
-                    <span className="unit">min</span>
-                  </div>
-                </div>
-              </div>
-              <div className="field">
-                <label className="label" htmlFor="agree">Agreement Checkbox Text</label>
-                <div className="input wide">
-                  <textarea
-                    id="agree"
-                    rows={5}
-                    value={form.agreement}
-                    onChange={(e) => set('agreement', e.target.value)}
-                  />
-                </div>
-              </div>
-              <details open={LABEL_KEYS.some((k) => form[k] !== saved[k]) || undefined}>
-                <summary>Change Field Labels</summary>
-                <div className="pair">
-                  {LABEL_KEYS.filter((k) => k !== 'fileLabel' || form.fileRequirement !== 'none').map((k) => (
-                    <div className="field" key={k}>
-                      <label className="label" htmlFor={k}>{LABEL_NAMES[k]}</label>
-                      <div className="input">
-                        <input
-                          id={k}
-                          required
-                          maxLength={60}
-                          value={form[k]}
-                          onChange={(e) => set(k, e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            </>
+            <FormSettings form={form} set={set} labelsOpen={LABEL_KEYS.some((k) => form[k] !== saved[k])} />
           )}
-
-          {section.id === 'review' && (
-            <>
-              <div className="field">
-                <span className="label">Reviewers per Submission</span>
-                <div className="stepper">
-                  <button
-                    type="button"
-                    aria-label="Fewer reviewers"
-                    disabled={form.reviewers <= 1}
-                    onClick={() => set('reviewers', form.reviewers - 1)}
-                  >−</button>
-                  <output aria-live="polite">{form.reviewers}</output>
-                  <button
-                    type="button"
-                    aria-label="More reviewers"
-                    disabled={form.reviewers >= MAX_REVIEWERS}
-                    onClick={() => set('reviewers', form.reviewers + 1)}
-                  >+</button>
-                </div>
-              </div>
-              <div className="field">
-                <span className="label">When Reviewers Disagree</span>
-                <div className="choices" role="radiogroup">
-                  {DECISION_RULES.map(([code, label]) => (
-                    <label key={code} className="choice">
-                      <input
-                        type="radio"
-                        name="decision_rule"
-                        checked={form.decisionRule === code}
-                        onChange={() => set('decisionRule', code)}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="field">
-                <span className="label">Scoring</span>
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={form.scoreRequired}
-                    onChange={(e) => set('scoreRequired', e.target.checked)}
-                  />
-                  Score Each Vote 1–5
-                </label>
-              </div>
-            </>
-          )}
-
-          {section.id === 'files' && (
-            <>
-              <div className="field">
-                <span className="label">Original Uploads</span>
-                <div className="choices" role="radiogroup">
-                  {RETENTION.map(([code, label]) => (
-                    <label key={code} className="choice">
-                      <input
-                        type="radio"
-                        name="retention"
-                        checked={form.retention === code}
-                        onChange={() => set('retention', code)}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              {form.retention === 'after_conversion' && (
-                <div className="field">
-                  <label className="label" htmlFor="grace">Wait Before Deleting</label>
-                  <div className="input narrow">
-                    <input
-                      id="grace"
-                      type="number"
-                      min={0}
-                      required
-                      value={form.graceDays}
-                      onChange={(e) => set('graceDays', e.target.value)}
-                    />
-                    <span className="unit">days</span>
-                  </div>
-                  <p className="warn">Once originals are deleted, Reprocess no longer works for those files.</p>
-                </div>
-              )}
-            </>
-          )}
-
-          {section.id === 'show' && (
-            <div className="field">
-              <label className="label" htmlFor="target">Target Show Length</label>
-              <div className="input narrow">
-                <input
-                  id="target"
-                  type="number"
-                  min={1}
-                  step="any"
-                  placeholder="None"
-                  value={form.targetMinutes}
-                  onChange={(e) => set('targetMinutes', e.target.value)}
-                />
-                <span className="unit">min</span>
-              </div>
-            </div>
-          )}
+          {section.id === 'review' && <ReviewSettings form={form} set={set} />}
+          {section.id === 'files' && <FileSettings form={form} set={set} />}
+          {section.id === 'show' && <ShowSettings form={form} set={set} />}
         </div>
       </fieldset>
 
