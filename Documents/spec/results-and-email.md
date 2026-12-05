@@ -9,9 +9,14 @@
 - Send results sends everything at once.
 - Recipients: every participant on the submission who has an email, de-duplicated per send.
 - Send through an email service (Resend or similar) from an Edge Function so the API key stays server-side.
+- Only once every act has a final status. A confirmation shows how many people get each result.
+- One email per distinct address per act, greeting everyone on the act who uses that address ("Hi Ann and Ben"). Replies go to the owner.
+- Sending can stop part way, e.g. at the email service's daily limit (Resend's free plan allows 100 a day). **Send Remaining** sends only to people who don't have a sent email yet. A lock stops two managers from sending at once.
+- The Email column on Results shows each act's state (Sent, "1 of 2 Sent", Failed, Not Sent).
 
 ## Follow-ups
 - If a final status changes after results are sent, flag the act. A manager can then send it a follow-up email.
 
 ## Email log
-- Every email sent is a row: submission, recipient, template/status, sent at, sent by, delivery status.
+- Every email attempted is a row: submission, recipient, status emailed, subject and body as sent, sent at, sent by, the service's message id, outcome (sent or failed) and any error.
+- Managers see it under **Email Log** on the Results page.

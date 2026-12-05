@@ -296,13 +296,16 @@ erDiagram
     EMAIL_LOG {
         uuid id PK
         uuid submission_id FK
+        email_kind kind "results | follow_up"
         citext recipient_email
-        submission_status status_sent
+        submission_status status_sent "final status emailed"
         text subject
+        text body "as sent, placeholders filled"
         uuid sent_by FK
         timestamptz sent_at
         text provider_message_id
-        text delivery_status
+        text delivery_status "sent | failed"
+        text error
     }
     TIMELINES {
         uuid id PK
