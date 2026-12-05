@@ -2,6 +2,119 @@
 ## Project Summary
 ChooseTogether streamlines crowd submission flow for a variety of needs, from talent shows to photo albums to short story collections. Project managers define the rules of the project, participants send submissions in a native form, and reviewers work together to decide which submissions get accepted. ChooseTogether is a web application, available at choosetogether.app, and anyone can sign in with an email, request to create a project, and add reviewers.
 ## Diagrams
+### Workflow
+![How ChooseTogether works: Submit, Convert, Assign, Review, then reviewers agree or the owner decides, Final decision, Results emailed](Documents/images/workflow.svg)
+
+### System Architecture
+```mermaid
+flowchart LR
+    subgraph Clients
+        P["Performer<br/>(public form)"]
+        T["Team member<br/>(owner, co-manager, reviewer, viewer)"]
+    end
+
+    FE["React + TS app<br/>(GitHub Pages)"]
+
+    subgraph Supabase
+        AUTH["Auth<br/>(magic links)"]
+        DB[("Postgres<br/>+ RLS")]
+        EF["Edge Functions<br/>submit · upload · media-url · reprocess<br/>invite-member · request-project · decide-project-request<br/>send-results · delete-submission · delete-project"]
+        SWEEP["sweep-jobs<br/>(Edge Function)"]
+        CRON["pg_cron, every 5 min<br/>(assign at deadline, call sweep)"]
+    end
+
+    R2[("Cloudflare R2<br/>originals/ · converted/")]
+    W["AWS Lambda<br/>(ffmpeg converter)"]
+    MAIL["Resend<br/>(email)"]
+    TS["Turnstile<br/>(bot check)"]
+
+    P --> FE
+    T --> FE
+    FE -- "sign in" --> AUTH
+    FE -- "reads/writes (RLS)" --> DB
+    FE -- "privileged actions" --> EF
+    FE -- "upload/play via signed URLs" --> R2
+    FE -. "bot check" .-> TS
+    EF --> DB
+    EF -- "sign URLs" --> R2
+    EF --> MAIL
+    EF -. "verify" .-> TS
+    EF -- "invoke async (job id)" --> W
+    CRON -- "assign_project()" --> DB
+    CRON -- "pg_net + Vault secret" --> SWEEP
+    SWEEP -. "re-invoke stuck jobs" .-> W
+    SWEEP -- "delete expired originals" --> R2
+    W -- "claim job, update status" --> DB
+    W -- "download original / upload MP4" --> R2
+```
+
+### Submission Flow
+```mermaid
+sequenceDiagram
+    actor P as Performer
+    participant FE as React app
+    participant EF as Edge Function
+    participant DB as Postgres
+    participant R2 as R2
+    participant W as Lambda
+
+    P->>FE: Fill form, pick file
+    FE->>FE: Validate fields, participants, duration
+    FE->>EF: submit (form data + Turnstile token)
+    EF->>EF: Verify Turnstile, deadline, rules
+    EF->>DB: Insert submission, participants, media_file, job (one transaction)
+    EF-->>FE: Signed upload URL
+    FE->>R2: Upload original directly
+    FE->>EF: Upload complete
+    EF->>DB: Mark job queued
+    EF-)W: Invoke async (job id)
+    W->>DB: Claim job (queued → running, with lease)
+    W->>R2: Download original, upload converted MP4
+    W->>DB: Set ready + duration
+```
+
+### Data Model (ERD Overview)
+Arrows point from the parent ("one") to the child ("many"). The full ERD with every column is in [erd.md](Documents/erd.md).
+
+```mermaid
+flowchart LR
+    subgraph People["1. People & Projects"]
+        auth_users --> project_members
+        auth_users --> project_requests
+        auth_users --> site_admins
+        projects --> project_members
+        projects --> tags
+        projects --> project_fields
+    end
+    subgraph Intake["2. Intake"]
+        submissions --> participants
+        participants --> participant_emails
+        submissions --> media_files
+        media_files --> processing_jobs
+        submissions --> submission_answers
+    end
+    subgraph Review["3. Review"]
+        assignments --> votes
+        submission_tags
+        decision_log
+        reviewer_changes
+    end
+    subgraph Results["4. Results"]
+        email_templates
+        email_log
+    end
+    projects --> submissions
+    project_fields --> submission_answers
+    submissions --> assignments
+    project_members --> assignments
+    submissions --> submission_tags
+    tags --> submission_tags
+    submissions --> decision_log
+    submissions --> reviewer_changes
+    projects --> email_templates
+    submissions --> email_log
+```
+
 ## Demo Video
 ## Key Learnings
 - This project gave me an invaluable opportunity to build an application from database architecture to server set-up to UI design. I had to figure out how each element tied in to the larger design, as well as what the data looked like in the database and R2.
@@ -15,8 +128,36 @@ AI was my programming and ideation tool in this project. I gave it general tasks
 ## Why This Project Interests Me
 This is an application I hope will help my church activities committee as we prepare for our January variety show. We were worried about organizing, storing, and reviewing each submission, and I hope this solution solves the biggest problems.
 ## Technical Explanation
+The frontend is a React + TypeScript app built with Vite and hosted on GitHub Pages. Supabase provides the Postgres database, magic-link sign-in, Row Level Security (RLS) and Edge Functions. Files are stored in a private Cloudflare R2 bucket, an ffmpeg worker on AWS Lambda converts videos and audio so they play in the browser, Resend sends email, and Cloudflare Turnstile blocks bots on the public form. Full details are in [system_design.md](Documents/system_design.md) and [erd.md](Documents/erd.md).
+
 ### Failover Strategy
+- Every service is managed (Supabase, R2, Lambda, Resend, GitHub Pages), so there are no servers of my own to fail over.
+- A submission doesn't depend on conversion. If the Lambda call fails, the submission is still saved and its conversion job waits as `queued`.
+- A pg_cron job runs every 5 minutes. It requeues jobs whose Lambda crashed or timed out (their lease expired), re-invokes jobs that were never picked up, and marks a job `failed` after 3 attempts. A team member can then run Reprocess, which retries in a safer mode as long as the original file still exists.
+- Every email is logged with Resend's message ID and a sent or failed result, so failed sends can be found and sent again.
+- Free Supabase projects pause after a week of inactivity and have limited backups, so I keep the project active during the show and take `pg_dump` backups.
+
 ### Scaling
+- The database load is small: about 300 submissions and 10 reviewers for the talent show. Foreign keys and `(project_id, status)` are indexed.
+- Video conversion is the heavy part, and Lambda scales it out. Each upload gets its own invocation, so a last-minute rush of 50 videos converts in parallel instead of in a line. Lambda's concurrency limit can be lowered to cap cost.
+- Files upload straight from the browser to R2 with signed URLs, so large files never pass through my server code.
+- New projects need site admin approval, which keeps storage and email costs on the free tiers under control.
+
 ### Performance
+- The converter picks its ffmpeg preset from the video's estimated work (length × resolution). Short videos get a slower, higher-quality preset, and long ones a faster preset that still finishes within Lambda's 15-minute limit. A 3:53 phone video that timed out on `medium` now converts in about 6 minutes on `veryfast`.
+- Converted MP4s stream directly from R2, and files that already play in browsers skip conversion and link to the original.
+- The frontend is a static site served from GitHub Pages' CDN, and the database stores only file locations, not file bytes, so queries stay fast.
+
 ### Authentication
+- Team members sign in with Supabase magic links, so there are no passwords to store.
+- Access comes from `project_members` rows: owner, co-manager, reviewer or viewer. RLS policies match the signed-in email to those rows, so the database enforces permissions even if someone calls it directly. Revoked members are denied even with a valid session.
+- Participant emails are visible only to managers, enforced by RLS rather than hidden in the UI.
+- Performers never sign in. The public form goes through an Edge Function that checks Turnstile, the deadline and the form rules.
+- The browser only has the Supabase URL, the anon key and the Turnstile site key. The service role, R2, AWS and Resend keys stay in Edge Functions and Lambda, and every function a signed-in user calls checks their token and role first.
+
 ### Concurrency
+- **Conversion jobs:** a Lambda claims its job with a conditional update (`queued` → `running` only if still queued), so if AWS delivers an invocation twice, only one copy does the work. A partial unique index allows only one open job per file.
+- **Reviewer assignment:** runs in one transaction that locks the project row, with a unique `(submission_id, member_id)` constraint, so a double-click or overlapping cron run can't assign a reviewer twice. Manual reviewer swaps take the same locks in the same order as votes, so they can't deadlock.
+- **Decisions:** a status change carries the status the manager saw. If another manager changed it first, the second change is refused instead of overwriting it. Every change is written to the append-only decision log.
+- **Sending results:** a 10-minute per-project lock stops two managers from sending at once, and deleting an act or project waits until sending finishes.
+- **Reprocess vs. file cleanup:** both lock the file's row, so an original can't be deleted while a Reprocess job is using it.
