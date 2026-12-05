@@ -20,6 +20,12 @@ function typeLabel(settings: Request['settings']) {
   return PROJECT_TYPES.find(([c]) => c === code)?.[1] ?? 'Custom'
 }
 
+// Emails invited with the request; they get a sign-in link on approval.
+function invitees(settings: Request['settings']) {
+  const list = (settings as { invites?: { email: string }[] } | null)?.invites ?? []
+  return list.map((i) => i.email)
+}
+
 // Site admins approve or deny project requests. RLS only returns requests to
 // admins (and each requester's own), and decide_project_request() re-checks.
 export default function AdminRequests() {
@@ -50,14 +56,13 @@ export default function AdminRequests() {
 
   // The decision is saved even if the email failed, so the request moves to
   // Decided either way; the notice says whether the requester was told.
-  function onDecided(r: Request, emailError?: string) {
+  function onDecided(r: Request, emailError?: string, inviteError?: string) {
     setRequests((list) => list.map((x) => (x.id === r.id ? r : x)))
     const what = r.status === 'approved' ? 'Approved' : 'Denied'
-    setNotice(
-      emailError
-        ? `${what} ${r.project_name}, but the email to ${r.email} wasn't sent: ${emailError}`
-        : `${what} ${r.project_name}. ${r.email} was emailed.`,
-    )
+    const told = emailError
+      ? `${what} ${r.project_name}, but the email to ${r.email} wasn't sent: ${emailError}`
+      : `${what} ${r.project_name}. ${r.email} was emailed.`
+    setNotice(inviteError ? `${told} ${inviteError}` : told)
   }
 
   return (
@@ -101,7 +106,10 @@ export default function AdminRequests() {
   )
 }
 
-function PendingRequest({ request: r, onDecided }: { request: Request; onDecided: (r: Request, emailError?: string) => void }) {
+function PendingRequest({ request: r, onDecided }: {
+  request: Request
+  onDecided: (r: Request, emailError?: string, inviteError?: string) => void
+}) {
   const [denying, setDenying] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -110,7 +118,7 @@ function PendingRequest({ request: r, onDecided }: { request: Request; onDecided
   async function decide(approve: boolean) {
     setBusy(true)
     setMessage(null)
-    const res = await callFunction<{ request?: Request }>('decide-project-request', {
+    const res = await callFunction<{ request?: Request; inviteError?: string }>('decide-project-request', {
       requestId: r.id,
       approve,
       note: approve ? undefined : note,
@@ -120,7 +128,7 @@ function PendingRequest({ request: r, onDecided }: { request: Request; onDecided
       setMessage({ ok: false, text: res.error ?? 'Something went wrong.' })
       return
     }
-    onDecided(res.request, res.emailError)
+    onDecided(res.request, res.emailError, res.inviteError)
   }
 
   return (
@@ -131,6 +139,12 @@ function PendingRequest({ request: r, onDecided }: { request: Request; onDecided
         <dd><a href={`mailto:${r.email}`}>{r.email}</a></dd>
         <dt>Type</dt>
         <dd>{typeLabel(r.settings)}</dd>
+        {invitees(r.settings).length > 0 && (
+          <>
+            <dt>Team</dt>
+            <dd>{invitees(r.settings).join(', ')}</dd>
+          </>
+        )}
         <dt>Form Link</dt>
         <dd>/f/{r.slug}</dd>
         <dt>Closes</dt>

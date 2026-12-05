@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import type { Enums, Tables, TablesUpdate } from '../lib/database.types'
@@ -103,6 +103,8 @@ function pick(f: Form, keys: (keyof Form)[]): Partial<Form> {
 
 export default function ProjectSettings() {
   const { projectId = '', section: sectionParam } = useParams()
+  // A message from the page that sent us here (New Project: invite emails that failed).
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
   const [project, setProject] = useState<Project | null>(null)
   const [saved, setSaved] = useState<Form | null>(null)
   const [form, setForm] = useState<Form | null>(null)
@@ -221,6 +223,7 @@ export default function ProjectSettings() {
       <main className="page">
         <h1 className="page-title">{current.label}</h1>
         {current.id === 'review' && <ReviewIntro />}
+        {current.id === 'team' && notice && <p className="error notice">{notice}</p>}
         {current.id === 'team' ? (
           <TeamSection projectId={projectId} canEdit={canEdit} />
         ) : current.id === 'emails' ? (
