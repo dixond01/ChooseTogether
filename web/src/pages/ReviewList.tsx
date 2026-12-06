@@ -122,6 +122,8 @@ export default function ReviewList() {
   const hasAssignments = !!rows?.some((r) => r.mine)
   // Viewers can't see votes (RLS), so they get no vote column.
   const showVotes = reviewerView || !!access?.isManager
+  // A manager who also reviews sees their own acts grouped first, with their vote.
+  const grouped = !!access?.isManager && hasAssignments
 
   const shown = useMemo(() => {
     if (!rows) return []
@@ -163,6 +165,64 @@ export default function ReviewList() {
     setTagFilter([])
     setVoted('all')
   }
+
+  const renderRow = (r: Row) => (
+    <tr key={r.id}>
+      <td>
+        <Link to={`/projects/${projectId}/review/${r.id}`}>{r.title}</Link>
+        {r.tagIds.length > 0 && (
+          <span className="mini-tags under-title">
+            {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
+          </span>
+        )}
+      </td>
+      <td>
+        {r.processing === 'pending' ? (
+          <span className="muted">Processing…</span>
+        ) : r.processing === 'failed' ? (
+          <span className="error">File Problem</span>
+        ) : (
+          formatDuration(r.duration)
+        )}
+      </td>
+      <td>{STATUS_LABELS[r.status]}</td>
+      <td className="tags-cell">
+        <span className="mini-tags">
+          {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
+        </span>
+      </td>
+      {grouped && (
+        <td>{r.mine && (r.myVote ? <VotePill choice={r.myVote} /> : <span className="muted">Not Voted</span>)}</td>
+      )}
+      {showVotes && (
+        <td>
+          {reviewerView
+            ? r.myVote ? <VotePill choice={r.myVote} /> : <span className="muted">Not Voted</span>
+            : r.reviewers === 0 ? <span className="muted">Unassigned</span> : `${r.votes} / ${r.reviewers}`}
+        </td>
+      )}
+      {access.isManager && (
+        <td className="row-actions">
+          <button
+            type="button"
+            className="delete-btn"
+            aria-label={`Delete “${r.title}”`}
+            title="Delete"
+            onClick={() => {
+              setDeleted(null)
+              setDeleting(r)
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M3 5h12M7.5 5V3.5h3V5M4.5 5l.8 10h7.4l.8-10M7.5 8v4.5M10.5 8v4.5" />
+            </svg>
+          </button>
+        </td>
+      )}
+    </tr>
+  )
+  // Columns, for the group headings' span.
+  const cols = 4 + (grouped ? 1 : 0) + (showVotes ? 1 : 0) + (access.isManager ? 1 : 0)
 
   return (
     <main className="page">
@@ -296,64 +356,21 @@ export default function ReviewList() {
                 <SortHead sort={sort} setSort={setSort} k="duration" label="Length" />
                 <SortHead sort={sort} setSort={setSort} k="status" label="Status" />
                 <th className="tags-cell">Tags</th>
+                {grouped && <th>My Vote</th>}
                 {showVotes && <th>{reviewerView ? 'My Vote' : 'Votes'}</th>}
                 {access.isManager && <th className="row-actions" aria-label="Actions" />}
               </tr>
             </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Link to={`/projects/${projectId}/review/${r.id}`}>{r.title}</Link>
-                    {r.tagIds.length > 0 && (
-                      <span className="mini-tags under-title">
-                        {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    {r.processing === 'pending' ? (
-                      <span className="muted">Processing…</span>
-                    ) : r.processing === 'failed' ? (
-                      <span className="error">File Problem</span>
-                    ) : (
-                      formatDuration(r.duration)
-                    )}
-                  </td>
-                  <td>{STATUS_LABELS[r.status]}</td>
-                  <td className="tags-cell">
-                    <span className="mini-tags">
-                      {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
-                    </span>
-                  </td>
-                  {showVotes && (
-                    <td>
-                      {reviewerView
-                        ? r.myVote ? <VotePill choice={r.myVote} /> : <span className="muted">Not Voted</span>
-                        : r.reviewers === 0 ? <span className="muted">Unassigned</span> : `${r.votes} / ${r.reviewers}`}
-                    </td>
-                  )}
-                  {access.isManager && (
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        className="delete-btn"
-                        aria-label={`Delete “${r.title}”`}
-                        title="Delete"
-                        onClick={() => {
-                          setDeleted(null)
-                          setDeleting(r)
-                        }}
-                      >
-                        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-                          <path d="M3 5h12M7.5 5V3.5h3V5M4.5 5l.8 10h7.4l.8-10M7.5 8v4.5M10.5 8v4.5" />
-                        </svg>
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
+            {grouped ? (
+              <>
+                <RowGroup label="Assigned to Me" count={shown.filter((r) => r.mine).length} cols={cols} />
+                <tbody className="mine">{shown.filter((r) => r.mine).map(renderRow)}</tbody>
+                <RowGroup label="Everyone Else" count={shown.filter((r) => !r.mine).length} cols={cols} />
+                <tbody>{shown.filter((r) => !r.mine).map(renderRow)}</tbody>
+              </>
+            ) : (
+              <tbody>{shown.map(renderRow)}</tbody>
+            )}
           </table>
         </>
       )}
@@ -444,6 +461,19 @@ function AssignButton({ projectId, onDone }: { projectId: string; onDone: () => 
       </button>
       {message && <p className={message.ok ? 'status-msg' : 'warn'}>{message.text}</p>}
     </div>
+  )
+}
+
+// A heading row between a manager's own assignments and everyone else's.
+function RowGroup({ label, count, cols }: { label: string; count: number; cols: number }) {
+  return (
+    <tbody className="row-group">
+      <tr>
+        <th colSpan={cols} scope="colgroup">
+          {label} <span className="muted">{count}</span>
+        </th>
+      </tr>
+    </tbody>
   )
 }
 

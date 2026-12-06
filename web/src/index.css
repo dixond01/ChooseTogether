@@ -452,6 +452,15 @@ fieldset.field > legend { padding: 0; margin-bottom: 10px; }
 .review-table td:first-child { width: 40%; }
 .review-table td:first-child a { font-size: 17px; color: var(--ink); text-decoration: none; }
 .review-table td:first-child a:hover { color: var(--plum); }
+/* A manager's own assignments, grouped first and tinted. */
+.review-table .row-group th {
+  padding: 32px 0 10px; font: 400 22px/1.2 var(--display); color: var(--plum);
+  border-bottom: 2px solid var(--plum-line);
+}
+.review-table .row-group th .muted { font: 400 16px var(--sans); margin-left: 6px; }
+.review-table tbody.mine td { background: var(--plum-tint); }
+.review-table tbody.mine td:first-child { padding-left: 14px; box-shadow: inset 3px 0 0 var(--plum); }
+.review-table tbody.mine td:last-child { padding-right: 12px; }
 .mini-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .review-table .tags-cell { width: 240px; max-width: 240px; }
 .review-table .row-actions { width: 1%; padding-right: 0; text-align: right; }
