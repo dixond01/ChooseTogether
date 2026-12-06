@@ -3,13 +3,13 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import type { Enums, Tables, TablesUpdate } from '../lib/database.types'
-import { formatDeadline, formatShortDate, publicFormUrl, SLUG_PATTERN } from '../lib/format'
+import { faqUrl, formatDeadline, formatShortDate, publicFormUrl, SLUG_PATTERN } from '../lib/format'
 import { isTemplateDirty, type Drafts, type Template } from '../lib/emailTemplates'
 import {
-  minutesToSeconds, splitKinds, toForm, LABEL_KEYS, type Form, type SetForm,
+  minutesToSeconds, parseFaq, splitKinds, toForm, LABEL_KEYS, type Form, type SetForm,
 } from '../lib/projectForm'
 import {
-  FileSettings, FormSettings, ProjectTypeChoices, ReviewIntro, ReviewSettings, ShowSettings, TagsHeading,
+  FaqSettings, FileSettings, FormSettings, ProjectTypeChoices, ReviewIntro, ReviewSettings, ShowSettings, TagsHeading,
 } from '../components/SettingsFields'
 import EmailTemplates from './EmailTemplates'
 import FormFieldsSection from './FormFieldsSection'
@@ -38,7 +38,7 @@ function toTag(r: TagRow): Tag {
   }
 }
 
-type SectionId = 'basics' | 'team' | 'form' | 'review' | 'emails' | 'files' | 'show'
+type SectionId = 'basics' | 'team' | 'form' | 'faq' | 'review' | 'emails' | 'files' | 'show'
 
 const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form)[] }[] = [
   { id: 'basics', label: 'Basics', save: 'Save Basics', keys: ['name', 'slug', 'closesAt', 'projectType'] },
@@ -50,6 +50,7 @@ const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form
       'participantLabel', 'participantsLabel', 'fileLabel', 'fileRequirement', 'acceptedKinds',
     ],
   },
+  { id: 'faq', label: 'FAQ Page', save: 'Save FAQ Page', keys: ['faqEnabled', 'faq'] },
   { id: 'review', label: 'Reviewing', save: 'Save Review Rules', keys: ['reviewers', 'decisionRule', 'scoreRequired'] },
   { id: 'emails', label: 'Emails', keys: [] }, // templates save one status at a time
   { id: 'files', label: 'Files', save: 'Save File Settings', keys: ['retention', 'graceDays'] },
@@ -81,6 +82,13 @@ function toUpdate(section: SectionId, f: Form): TablesUpdate<'projects'> {
         file_requirement: f.fileRequirement,
         // Unchanged when there's no file, so switching back keeps the old choice.
         accepted_kinds: splitKinds(f.acceptedKinds),
+      }
+    case 'faq':
+      return {
+        faq_enabled: f.faqEnabled,
+        faq: parseFaq(f.faq)
+          .map((x) => ({ question: x.question.trim(), answer: x.answer.trim() }))
+          .filter((x) => x.question || x.answer),
       }
     case 'review':
       return {
@@ -318,8 +326,8 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
     setMessage(null)
   }
 
-  async function copyLink() {
-    await navigator.clipboard.writeText(publicFormUrl(saved.slug))
+  async function copyLink(url: string) {
+    await navigator.clipboard.writeText(url)
     setCopied(true)
   }
 
@@ -364,7 +372,7 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
                 <span className="label">Public Form</span>
                 <div className="value">
                   <code>{publicFormUrl(saved.slug)}</code>
-                  <button type="button" className="textbtn" onClick={copyLink}>
+                  <button type="button" className="textbtn" onClick={() => copyLink(publicFormUrl(saved.slug))}>
                     {copied ? 'Copied' : 'Copy Link'}
                   </button>
                 </div>
@@ -399,6 +407,19 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
           {section.id === 'form' && (
             <FormSettings form={form} set={set} labelsOpen={LABEL_KEYS.some((k) => form[k] !== saved[k])} />
           )}
+          {section.id === 'faq' && saved.faqEnabled && parseFaq(saved.faq).length > 0 && (
+            <div className="field">
+              <span className="label">Public FAQ</span>
+              <div className="value">
+                <code>{faqUrl(saved.slug)}</code>
+                <button type="button" className="textbtn" onClick={() => copyLink(faqUrl(saved.slug))}>
+                  {copied ? 'Copied' : 'Copy Link'}
+                </button>
+                <a className="textbtn" href={faqUrl(saved.slug)} target="_blank" rel="noreferrer">Open</a>
+              </div>
+            </div>
+          )}
+          {section.id === 'faq' && <FaqSettings form={form} set={set} />}
           {section.id === 'review' && <ReviewSettings form={form} set={set} />}
           {section.id === 'files' && <FileSettings form={form} set={set} />}
           {section.id === 'show' && <ShowSettings form={form} set={set} />}

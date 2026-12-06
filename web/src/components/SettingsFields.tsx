@@ -2,9 +2,10 @@
 // edits a Form (lib/projectForm) through set(); saving is up to the page.
 import { FILE_REQUIREMENTS, MEDIA_KINDS } from '../lib/formFields'
 import {
-  acceptsTimed, DECISION_RULES, joinKinds, LABEL_KEYS, LABEL_NAMES, MAX_REVIEWERS, PROJECT_TYPES, RETENTION,
-  splitKinds, type Form, type ProjectType, type SetForm,
+  acceptsTimed, DECISION_RULES, joinFaq, joinKinds, LABEL_KEYS, LABEL_NAMES, MAX_REVIEWERS, parseFaq, PROJECT_TYPES,
+  RETENTION, splitKinds, type FaqItem, type Form, type ProjectType, type SetForm,
 } from '../lib/projectForm'
+import { AddFieldRow, MoveButtons } from '../pages/FormFieldsSection'
 
 type Props = { form: Form; set: SetForm }
 
@@ -266,5 +267,80 @@ export function ShowSettings({ form, set }: Props) {
         <span className="unit">min</span>
       </div>
     </div>
+  )
+}
+
+// The FAQ page: a switch, then the questions in page order. Saved with the
+// section's Save button like other settings.
+export function FaqSettings({ form, set }: Props) {
+  const items = parseFaq(form.faq)
+  const setItems = (next: FaqItem[]) => set('faq', joinFaq(next))
+  const edit = (i: number, patch: Partial<FaqItem>) => setItems(items.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  const blank = (x: FaqItem) => !x.question.trim() && !x.answer.trim()
+
+  function toggle(on: boolean) {
+    set('faqEnabled', on)
+    // Start with an empty question to fill in; turning it off drops untouched ones.
+    if (on && items.length === 0) setItems([{ question: '', answer: '' }])
+    if (!on) setItems(items.filter((x) => !blank(x)))
+  }
+
+  function move(i: number, by: -1 | 1) {
+    const next = [...items]
+    ;[next[i], next[i + by]] = [next[i + by], next[i]]
+    setItems(next)
+  }
+
+  return (
+    <>
+      <label className="switch">
+        <input type="checkbox" checked={form.faqEnabled} onChange={(e) => toggle(e.target.checked)} />
+        Show FAQ Page
+      </label>
+      {form.faqEnabled && (
+        <ol className="form-fields faq-edit">
+          {items.map((x, i) => (
+            <li key={i}>
+              <MoveButtons label={x.question.trim() || `Question ${i + 1}`} index={i} count={items.length} onMove={(by) => move(i, by)} />
+              <div className="faq-edit-fields">
+                <div className="input wide">
+                  <input
+                    required
+                    autoFocus={blank(x) && i === items.length - 1 && items.length > 1}
+                    maxLength={300}
+                    aria-label={`Question ${i + 1}`}
+                    placeholder="Question"
+                    value={x.question}
+                    onChange={(e) => edit(i, { question: e.target.value })}
+                  />
+                </div>
+                <div className="input wide">
+                  <textarea
+                    required
+                    rows={3}
+                    maxLength={5000}
+                    aria-label={`Answer ${i + 1}`}
+                    placeholder="Answer"
+                    value={x.answer}
+                    onChange={(e) => edit(i, { answer: e.target.value })}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="textbtn"
+                aria-label={`Remove question ${i + 1}`}
+                onClick={() => setItems(items.filter((_, j) => j !== i))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+          {items.length < 100 && (
+            <AddFieldRow open={false} label="Add Question" onOpen={() => setItems([...items, { question: '', answer: '' }])} />
+          )}
+        </ol>
+      )}
+    </>
   )
 }

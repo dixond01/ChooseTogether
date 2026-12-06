@@ -8,6 +8,7 @@ import NewProject from './pages/NewProject'
 import ProjectSettings from './pages/ProjectSettings'
 import AdminRequests from './pages/AdminRequests'
 import PublicForm from './pages/PublicForm'
+import PublicFaq from './pages/PublicFaq'
 import ReviewList from './pages/ReviewList'
 import ReviewDetail, { ReviewQueue } from './pages/ReviewDetail'
 import Results from './pages/Results'
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/sign-in" element={<SignInRoute />} />
           {/* Public: performers and other submitters never sign in. */}
           <Route path="/f/:slug" element={<PublicForm />} />
+          <Route path="/f/:slug/faq" element={<PublicFaq />} />
           <Route path="/" element={<RequireAuth><Projects /></RequireAuth>} />
           <Route path="/projects/new" element={<RequireAuth><NewProject /></RequireAuth>} />
           <Route

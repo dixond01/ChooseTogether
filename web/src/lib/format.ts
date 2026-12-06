@@ -32,6 +32,8 @@ export function publicFormUrl(slug: string) {
   return `${window.location.origin}${import.meta.env.BASE_URL}#/f/${slug}`
 }
 
+export const faqUrl = (slug: string) => `${publicFormUrl(slug)}/faq`
+
 export const SLUG_PATTERN = '[a-z0-9]+(-[a-z0-9]+)*'
 
 // Served from web/public; BASE_URL is / (the site root).

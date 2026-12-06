@@ -24,6 +24,7 @@ export default function PublicForm() {
   const { slug = '' } = useParams()
   const [form, setForm] = useState<Form | null | undefined>(undefined) // null = not found
   const [fields, setFields] = useState<PublicField[]>([])
+  const [hasFaq, setHasFaq] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function PublicForm() {
       setForm(f.data?.[0] ?? null)
       setFields(ff.data ?? [])
     })
+    supabase.rpc('get_public_faq', { p_slug: slug }).then(({ data }) => setHasFaq(!!data?.length))
   }, [slug])
 
   return (
@@ -42,6 +44,10 @@ export default function PublicForm() {
       <header className="public-head">
         <img src={LOGO_URL} alt="" />
         <span>ChooseTogether</span>
+        {/* A new tab, so reading the FAQ never loses what's typed in the form. */}
+        {hasFaq && (
+          <a className="public-faq-link" href={`#/f/${slug}/faq`} target="_blank" rel="noreferrer">FAQ</a>
+        )}
       </header>
       <main className="public-main">
         {loadError ? (
