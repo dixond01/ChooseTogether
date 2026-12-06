@@ -16,3 +16,4 @@
 |12/4|1:00|Collaborated with a classmate|
 |12/4|2:00|Review schema (assignments, votes, tags, decision log, RLS) and auto-assignment with conflict check; review list, queue and detail pages with voting, scores and tags, refined in a design review; media-url playback function|
 |12/4|4:00|Decision rule and decision log; redesigned Overview, Results and manager decision pages; shared tag pool; deployed live|
+|12/5|5:00|Final Cleanups, Demo Testing, Demo Recording|
