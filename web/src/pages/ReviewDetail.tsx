@@ -354,6 +354,7 @@ function ReviewDetail() {
                 }
                 else setVersion((v) => v + 1)
               }}
+              onTagsSaved={() => setVersion((v) => v + 1)}
               onStop={inQueue ? () => guard(listUrl, true)() : undefined}
             />
           )}
@@ -435,6 +436,8 @@ type ReviewFormProps = {
   saveLabel: string
   tagName: (id: string) => string
   onSaved: () => void
+  // After saving only tags: reload in place.
+  onTagsSaved: () => void
   // Queue mode: leaves the queue for the list (the page asks about unsaved changes).
   onStop?: () => void
   ref?: Ref<ReviewFormHandle>
@@ -451,7 +454,7 @@ export type ReviewFormHandle = {
 // save button, so every change can be reviewed first.
 function ReviewForm({
   submissionId, memberId, assignmentId, existing, myTagIds, myTags,
-  scoreRequired, locked, saveLabel, tagName, onSaved, onStop, ref,
+  scoreRequired, locked, saveLabel, tagName, onSaved, onTagsSaved, onStop, ref,
 }: ReviewFormProps) {
   const [choice, setChoice] = useState<VoteChoice | null>(existing?.choice ?? null)
   const [score, setScore] = useState<number | null>(existing?.score ?? null)
@@ -466,8 +469,12 @@ function ReviewForm({
       notes.trim() !== (existing?.notes ?? ''))
   const added = myTags.filter((t) => !myTagIds.includes(t))
   const removed = myTagIds.filter((t) => !myTags.includes(t))
-  const dirty = voteDirty || added.length > 0 || removed.length > 0
+  const tagsDirty = added.length > 0 || removed.length > 0
+  const dirty = voteDirty || tagsDirty
   const complete = !assignmentId || (choice !== null && (!scoreRequired || score !== null))
+  // Tags can be saved on their own: before voting, or after a final status.
+  const tagsOnly = tagsDirty && !voteDirty
+  const canSave = voteDirty ? complete : tagsDirty
   const [confirming, setConfirming] = useState(false)
 
   // A failed save: if a manager took this reviewer off the act meanwhile,
@@ -514,7 +521,13 @@ function ReviewForm({
     return true
   }
 
-  useImperativeHandle(ref, () => ({ isDirty: () => dirty, canSave: () => complete, save }))
+  useImperativeHandle(ref, () => ({ isDirty: () => dirty, canSave: () => canSave, save }))
+
+  // A tags-only save stays on the act; a vote moves on (in the queue).
+  async function saveAndContinue() {
+    const only = tagsOnly
+    if (await save()) (only ? onTagsSaved : onSaved)()
+  }
 
   // What a save would change, for the confirmation (only for already-saved work).
   const changes: [string, string][] = []
@@ -533,7 +546,7 @@ function ReviewForm({
     e.preventDefault()
     // A first vote saves straight away; changing saved work is confirmed first.
     if (existing || !assignmentId) setConfirming(true)
-    else if (await save()) onSaved()
+    else await saveAndContinue()
   }
 
   return (
@@ -587,12 +600,11 @@ function ReviewForm({
         </>
       )}
 
-      {locked && assignmentId ? (
-        <p className="muted">A final status is set, so votes are locked.</p>
-      ) : (
+      {locked && assignmentId && <p className="muted">A final status is set, so votes are locked.</p>}
+      {(!locked || !assignmentId || tagsDirty) && (
         <div className="row">
-          <button className="btn" type="submit" disabled={!complete || (!dirty && !!existing) || saving || (!assignmentId && !dirty)}>
-            {saving ? 'Saving…' : assignmentId ? saveLabel : 'Save Tags'}
+          <button className="btn" type="submit" disabled={!canSave || saving}>
+            {saving ? 'Saving…' : assignmentId && !tagsOnly ? saveLabel : 'Save Tags'}
           </button>
           {onStop && (
             <button className="btn secondary" type="button" onClick={onStop} disabled={saving}>
@@ -612,7 +624,7 @@ function ReviewForm({
             kind: 'primary',
             onClick: async () => {
               setConfirming(false)
-              if (await save()) onSaved()
+              await saveAndContinue()
             },
           },
           { label: 'Keep Editing', kind: 'text', onClick: () => setConfirming(false) },
