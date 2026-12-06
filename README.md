@@ -115,7 +115,10 @@ flowchart LR
     submissions --> email_log
 ```
 
-## Demo Video
+## Demo GIF
+This demos the review flow.
+<img width="1918" height="910" alt="ChooseTogether_Review_Demo" src="https://github.com/user-attachments/assets/be370f06-1ea7-4200-bb61-e8fdf5d366f9" />
+
 ## Key Learnings
 - This project gave me an invaluable opportunity to build an application from database architecture to services to UI design. I had to figure out how each element tied in to the larger design, as well as what the data looked like in the database and R2.
 - Programming with AI can help me bring my ideas to life, but I have to be careful with how I use it. I split the project into chunks and went through them one-by-one with a new context window each time, and while this strategy worked, there were sometimes disagreements between agents that could have been settled with a better AGENTS.md or more robust rules. The next time I use AI heavily, I want to establish more programming rules and a design workflow so I don't have to repeat the same commands over again, and agents will use a pattern to present me with information and decisions.
