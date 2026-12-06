@@ -354,12 +354,33 @@ a.textbtn:hover { text-decoration: underline; }
 .ff-options .input { flex: 1; max-width: 340px; }
 .ff-options input[readonly] { color: var(--ink-soft); }
 
+/* Settings -> FAQ Page */
+.faq-edit > li:not(.ff-add) { display: flex; align-items: flex-start; gap: 12px; padding: 20px 0; }
+.faq-edit .ff-move { padding-top: 6px; }
+.faq-edit .textbtn { padding-top: 12px; }
+.faq-edit-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.faq-edit .input.wide { max-width: none; }
+
 /* ---------- public form ---------- */
 .public-head {
   display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 32px;
   border-bottom: 1px solid var(--line); font: 400 20px/1 var(--display);
 }
 .public-head img { width: 26px; height: 26px; }
+.public-faq-link { margin-left: auto; font: 400 15px var(--sans); color: var(--plum); text-decoration: none; }
+.public-faq-link:hover { text-decoration: underline; }
+
+/* Public FAQ page */
+.faq { margin: 0; max-width: 680px; border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq details > summary {
+  display: flex; align-items: baseline; gap: 16px; margin: 0; padding: 22px 0;
+  font: 400 24px/1.25 var(--display); color: var(--ink); overflow-wrap: anywhere;
+}
+.faq details > summary::before { flex: none; width: 14px; color: var(--plum); font-family: var(--sans); }
+.faq details > summary:hover { color: var(--plum); }
+.faq details > summary:focus-visible { outline: 2px solid var(--plum); outline-offset: 4px; border-radius: 4px; }
+.faq details p { margin: -6px 0 0 30px; padding-bottom: 24px; white-space: pre-line; overflow-wrap: anywhere; }
 .public-main { padding: 48px 64px 96px; max-width: 900px; }
 .public-closed { font-size: 20px; margin: 0; }
 fieldset.field { border: 0; padding: 0; margin: 0; }

@@ -167,7 +167,12 @@ export function MoveButtons({ label, index, count, onMove }: {
 }
 
 // The list's last row: "Add Field", which opens the new-field editor in place.
-export function AddFieldRow({ open, onOpen, children }: { open: boolean; onOpen: () => void; children: ReactNode }) {
+export function AddFieldRow({ open, onOpen, children, label = 'Add Field' }: {
+  open: boolean
+  onOpen: () => void
+  children?: ReactNode
+  label?: string
+}) {
   return (
     <li className="ff-add">
       {open ? (
@@ -179,7 +184,7 @@ export function AddFieldRow({ open, onOpen, children }: { open: boolean; onOpen:
               <path d="M6 1 V11 M1 6 H11" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </svg>
           </span>
-          Add Field
+          {label}
         </button>
       )}
     </li>

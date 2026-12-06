@@ -29,9 +29,22 @@ export type Form = {
   retention: Enums<'retention_policy'>
   graceDays: string
   targetMinutes: string
+  faqEnabled: boolean
+  faq: string // JSON of FaqItem[], so it compares as a plain value
 }
 
 export type SetForm = <K extends keyof Form>(key: K, value: Form[K]) => void
+
+// One question on the project's public FAQ page.
+export type FaqItem = { question: string; answer: string }
+
+export function parseFaq(v: unknown): FaqItem[] {
+  const list = typeof v === 'string' ? JSON.parse(v) : v
+  if (!Array.isArray(list)) return []
+  return list.map((x) => ({ question: String(x?.question ?? ''), answer: String(x?.answer ?? '') }))
+}
+export const joinFaq = (items: FaqItem[]) =>
+  JSON.stringify(items.map(({ question, answer }) => ({ question, answer })))
 
 // A custom form field before it's saved.
 export type FieldDraft = {
@@ -119,6 +132,8 @@ export function toForm(p: Project): Form {
     retention: p.retention_policy,
     graceDays: String(p.retention_grace_days),
     targetMinutes: p.target_show_seconds ? String(p.target_show_seconds / 60) : '',
+    faqEnabled: p.faq_enabled,
+    faq: joinFaq(parseFaq(p.faq)),
   }
 }
 
@@ -147,6 +162,8 @@ export const BLANK_FORM: Form = {
   retention: 'until_results_sent',
   graceDays: '0',
   targetMinutes: '',
+  faqEnabled: false,
+  faq: '[]',
 }
 
 type Preset = { form: Partial<Form>; fields: FieldDraft[]; tags: string[] }
