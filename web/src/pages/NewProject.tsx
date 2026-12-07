@@ -290,6 +290,7 @@ export default function NewProject() {
             <h2 className="subhead">Form Fields</h2>
             <DraftFields
               fields={fields}
+              tagNames={tags}
               onChange={(f) => {
                 setFields(f)
                 setCustomized(true)
@@ -354,7 +355,11 @@ export default function NewProject() {
 }
 
 // Custom fields before the project exists: same editor as Settings, kept in a list.
-function DraftFields({ fields, onChange }: { fields: FieldDraft[]; onChange: (f: FieldDraft[]) => void }) {
+function DraftFields({ fields, tagNames, onChange }: {
+  fields: FieldDraft[]
+  tagNames: string[]
+  onChange: (f: FieldDraft[]) => void
+}) {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
 
   function move(i: number, by: -1 | 1) {
@@ -372,6 +377,7 @@ function DraftFields({ fields, onChange }: { fields: FieldDraft[]; onChange: (f:
               <FieldEditor
                 draft
                 field={f}
+                tagNames={tagNames}
                 onSave={async (v) => {
                   onChange(fields.map((x, j) => (j === i ? v : x)))
                   setEditing(null)
@@ -388,6 +394,7 @@ function DraftFields({ fields, onChange }: { fields: FieldDraft[]; onChange: (f:
                 <MoveButtons label={f.label} index={i} count={fields.length} onMove={(by) => move(i, by)} />
                 <span className="ff-label">{f.label}</span>
                 <span className="pill">{fieldTypeLabel(f.type)}</span>
+                {f.is_category && <span className="pill">Tags</span>}
                 {f.required && <span className="pill">Required</span>}
                 <span className="team-actions">
                   <button type="button" className="textbtn" onClick={() => setEditing(i)}>Edit</button>
@@ -400,6 +407,7 @@ function DraftFields({ fields, onChange }: { fields: FieldDraft[]; onChange: (f:
           <FieldEditor
             draft
             field={null}
+            tagNames={tagNames}
             onSave={async (v) => {
               onChange([...fields, v])
               setEditing(null)

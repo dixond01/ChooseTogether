@@ -15,6 +15,16 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
   // A field id, 'new', or null (nothing open).
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [tagNames, setTagNames] = useState<string[]>([])
+
+  useEffect(() => {
+    supabase
+      .from('tags')
+      .select('name')
+      .eq('project_id', projectId)
+      .order('name')
+      .then(({ data }) => setTagNames((data ?? []).map((t) => t.name)))
+  }, [projectId, fields])
 
   useEffect(() => {
     supabase
@@ -49,7 +59,7 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
       .eq('id', field.id)
       .select()
       .single()
-    if (error) return setError(error.message)
+    if (error) return setError(fieldError(error))
     replace(data)
   }
 
@@ -81,15 +91,16 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
                 <FieldEditor
                   field={f}
                   fieldId={f.id}
-                  onSave={async ({ label, required, placeholder, options }) => {
-                    // The type can't change once a field is saved.
+                  tagNames={tagNames}
+                  onSave={async ({ label, required, placeholder, options, hidden_options }) => {
+                    // The type (and whether options are tags) can't change once a field is saved.
                     const { data, error } = await supabase
                       .from('project_fields')
-                      .update({ label, required, placeholder, options })
+                      .update({ label, required, placeholder, options, hidden_options: hidden_options ?? [] })
                       .eq('id', f.id)
                       .select()
                       .single()
-                    if (error) return error.message
+                    if (error) return fieldError(error)
                     replace(data)
                     setEditing(null)
                     return null
@@ -104,6 +115,7 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
                   )}
                   <span className="ff-label">{f.label}</span>
                   <span className="pill">{fieldTypeLabel(f.type)}</span>
+                  {f.is_category && <span className="pill">Tags</span>}
                   {f.required && <span className="pill">Required</span>}
                   {f.archived_at && <span className="pill">Hidden</span>}
                   {canEdit && (
@@ -122,13 +134,16 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
             <AddFieldRow open={editing === 'new'} onOpen={() => setEditing('new')}>
               <FieldEditor
                 field={null}
+                tagNames={tagNames}
                 onSave={async (values) => {
+                  // A new field has no answers, so nothing to hide.
+                  delete values.hidden_options
                   const { data, error } = await supabase
                     .from('project_fields')
                     .insert({ ...values, project_id: projectId, position: Math.max(0, ...fields.map((f) => f.position)) + 1 })
                     .select()
                     .single()
-                  if (error) return error.message
+                  if (error) return fieldError(error)
                   setFields((fs) => [...fs!, data])
                   setEditing(null)
                   setError(null)
@@ -143,6 +158,12 @@ export default function FormFieldsSection({ projectId, canEdit }: { projectId: s
       {error && <p className="error">{error}</p>}
     </div>
   )
+}
+
+// Database errors a manager can act on, in plain words.
+function fieldError(error: { code?: string; message: string }) {
+  if (error.code === '23505') return 'Only one field on the form can use tags as options.'
+  return error.message
 }
 
 // Up/down arrows for reordering. A lone field has nothing to move past, so it
@@ -210,20 +231,30 @@ type EditorProps = {
   onDelete?: () => void
   // Unsaved fields (New Project) can still change type, so no warning there.
   draft?: boolean
+  // The project's tag names, offered as options of a category field.
+  tagNames?: string[]
 }
+
+const OTHER = 'Other'
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 // Adds or edits one custom field. Settings saves it to the database; New
 // Project keeps it in a list until the project is created.
-export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft }: EditorProps) {
+export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft, tagNames = [] }: EditorProps) {
   const [label, setLabel] = useState(field?.label ?? '')
   const [type, setType] = useState<FieldType>(field?.type ?? 'short_text')
   const [required, setRequired] = useState(field?.required ?? false)
   const [placeholder, setPlaceholder] = useState(field?.placeholder ?? '')
+  const [isCategory, setIsCategory] = useState(field?.is_category ?? false)
   const [options, setOptions] = useState<string[]>(field?.options ?? ['', ''])
+  const [hidden, setHidden] = useState<string[]>(field?.hidden_options ?? [])
+  const [newOption, setNewOption] = useState('')
   // Options already saved on a field with answers are locked (only new ones can be added).
   const [lockedCount, setLockedCount] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A saved field's category setting can't change.
+  const categoryFixed = !!fieldId
 
   useEffect(() => {
     if (!field || !fieldId || !hasOptions(field.type)) return
@@ -236,15 +267,48 @@ export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft 
       })
   }, [field, fieldId])
 
-  const cleanOptions = options.map((o) => o.trim()).filter(Boolean)
+  const category = hasOptions(type) && isCategory
+  const cleanOptions = options.map((o) => o.trim().replace(/\s+/g, ' ')).filter(Boolean)
   const duplicate = new Set(cleanOptions.map((o) => o.toLowerCase())).size !== cleanOptions.length
-  const valid = label.trim() && (!hasOptions(type) || (cleanOptions.length >= 2 && !duplicate))
+  const visibleCount = cleanOptions.filter((o) => !hidden.includes(o)).length
+  const valid = label.trim() && (!hasOptions(type) || (cleanOptions.length >= 2 && !duplicate && visibleCount >= 1))
   const dirty =
     !field ||
     label !== field.label ||
     required !== field.required ||
     placeholder !== (field.placeholder ?? '') ||
-    (hasOptions(type) && cleanOptions.join('\n') !== (field.options ?? []).join('\n'))
+    category !== (field.is_category ?? false) ||
+    (hasOptions(type) && cleanOptions.join('\n') !== (field.options ?? []).join('\n')) ||
+    hidden.join('\n') !== (field.hidden_options ?? []).join('\n')
+
+  function toggleCategory(on: boolean) {
+    setIsCategory(on)
+    const filled = options.map((o) => o.trim()).filter(Boolean)
+    if (on) setOptions(filled.some((o) => sameName(o, OTHER)) ? filled : [...filled, OTHER])
+    else if (filled.length < 2) setOptions([...filled, ...Array(2 - filled.length).fill('')])
+  }
+
+  function addOption() {
+    const name = newOption.trim().replace(/\s+/g, ' ')
+    if (!name) return
+    if (cleanOptions.some((o) => sameName(o, name))) {
+      setError(`"${name}" is already an option.`)
+      return
+    }
+    // Reuse the pool's spelling so "dance" picks the existing "Dance" tag.
+    const existing = tagNames.find((t) => sameName(t, name))
+    const filled = options.filter((o) => o.trim())
+    // Keep Other last.
+    const otherAt = filled.findIndex((o) => sameName(o, OTHER))
+    const insertAt = otherAt >= lockedCount && otherAt !== -1 ? otherAt : filled.length
+    setOptions([...filled.slice(0, insertAt), existing ?? name, ...filled.slice(insertAt)])
+    setNewOption('')
+    setError(null)
+  }
+
+  function toggleHidden(o: string) {
+    setHidden((h) => (h.includes(o) ? h.filter((x) => x !== o) : [...h, o]))
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -256,10 +320,14 @@ export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft 
       required,
       placeholder: hasPlaceholder(type) ? placeholder.trim() || null : null,
       options: hasOptions(type) ? cleanOptions : null,
+      is_category: category,
+      hidden_options: hasOptions(type) ? hidden.filter((o) => cleanOptions.includes(o)) : [],
     })
     setSaving(false)
     setError(err)
   }
+
+  const unusedTags = tagNames.filter((t) => !cleanOptions.some((o) => sameName(o, t)))
 
   return (
     <form className="ff-editor fields" onSubmit={onSubmit}>
@@ -271,7 +339,7 @@ export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft 
             required
             autoFocus
             maxLength={120}
-            placeholder="Stage & Equipment Needs"
+            placeholder={category ? 'Category' : 'Stage & Equipment Needs'}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
@@ -294,38 +362,89 @@ export function FieldEditor({ field, fieldId, onSave, onCancel, onDelete, draft 
         )}
       </div>
 
+      {hasOptions(type) && !categoryFixed && (
+        <label className="switch">
+          <input type="checkbox" checked={isCategory} onChange={(e) => toggleCategory(e.target.checked)} />
+          Options Are Tags
+        </label>
+      )}
+
       {hasOptions(type) && (
         <div className="field">
-          <span className="label">Options</span>
+          <span className="label">{category ? 'Tag Options' : 'Options'}</span>
           <ul className="ff-options">
-            {options.map((o, i) => (
-              <li key={i}>
-                <div className="input">
-                  <input
-                    aria-label={`Option ${i + 1}`}
-                    placeholder={`Option ${i + 1}`}
-                    value={o}
-                    readOnly={i < lockedCount}
-                    onChange={(e) => setOptions((os) => os.map((x, j) => (j === i ? e.target.value : x)))}
-                  />
-                </div>
-                {i >= lockedCount && options.length > 2 && (
-                  <button
-                    type="button"
-                    className="textbtn"
-                    onClick={() => setOptions((os) => os.filter((_, j) => j !== i))}
-                  >
-                    Remove
-                  </button>
-                )}
-              </li>
-            ))}
+            {options.map((o, i) => {
+              const locked = i < lockedCount
+              const isHidden = hidden.includes(o.trim())
+              return (
+                <li key={i}>
+                  {category ? (
+                    <span className={`tag${isHidden ? ' is-hidden' : ''}`}>{o}</span>
+                  ) : (
+                    <div className="input">
+                      <input
+                        aria-label={`Option ${i + 1}`}
+                        placeholder={`Option ${i + 1}`}
+                        value={o}
+                        readOnly={locked}
+                        onChange={(e) => setOptions((os) => os.map((x, j) => (j === i ? e.target.value : x)))}
+                      />
+                    </div>
+                  )}
+                  {locked ? (
+                    <button type="button" className="textbtn" onClick={() => toggleHidden(o)}>
+                      {isHidden ? 'Show on Form' : 'Hide'}
+                    </button>
+                  ) : (
+                    (category || options.length > 2) && (
+                      <button
+                        type="button"
+                        className="textbtn"
+                        onClick={() => setOptions((os) => os.filter((_, j) => j !== i))}
+                      >
+                        Remove
+                      </button>
+                    )
+                  )}
+                  {isHidden && <span className="pill">Hidden</span>}
+                </li>
+              )
+            })}
           </ul>
-          <div>
-            <button type="button" className="textbtn" onClick={() => setOptions((os) => [...os, ''])}>Add Option</button>
-          </div>
-          {lockedCount > 0 && <p className="warn">This field has answers, so its options can't be changed or removed.</p>}
+          {category ? (
+            <div className="addtag">
+              <div className="input">
+                <input
+                  aria-label="New option"
+                  placeholder="Pick or Type a Tag"
+                  list="ff-tag-pool"
+                  maxLength={40}
+                  value={newOption}
+                  onChange={(e) => {
+                    setNewOption(e.target.value)
+                    setError(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      addOption()
+                    }
+                  }}
+                />
+                <datalist id="ff-tag-pool">
+                  {unusedTags.map((t) => <option key={t} value={t} />)}
+                </datalist>
+              </div>
+              <button type="button" className="btn" disabled={!newOption.trim()} onClick={addOption}>Add</button>
+            </div>
+          ) : (
+            <div>
+              <button type="button" className="textbtn" onClick={() => setOptions((os) => [...os, ''])}>Add Option</button>
+            </div>
+          )}
+          {lockedCount > 0 && <p className="warn">This field has answers, so its options can be hidden but not changed or removed.</p>}
           {duplicate && <p className="error">Each option must be different.</p>}
+          {category && cleanOptions.length < 2 && <p className="muted">Add at least two options.</p>}
         </div>
       )}
 

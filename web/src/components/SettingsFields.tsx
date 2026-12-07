@@ -1,5 +1,6 @@
 // Project setting inputs, shared by New Project and Settings. Each group
 // edits a Form (lib/projectForm) through set(); saving is up to the page.
+import type { ReactNode } from 'react'
 import { FILE_REQUIREMENTS, MEDIA_KINDS } from '../lib/formFields'
 import {
   acceptsTimed, DECISION_RULES, joinFaq, joinKinds, LABEL_KEYS, LABEL_NAMES, MAX_REVIEWERS, parseFaq, PROJECT_TYPES,
@@ -161,11 +162,16 @@ export function FormSettings({ form, set, labelsOpen }: Props & { labelsOpen?: b
   )
 }
 
-export function ReviewSettings({ form, set }: Props) {
+// groupsLink: set when the project has review groups, which decide who
+// reviews each act instead of the stepper.
+export function ReviewSettings({ form, set, groupsLink }: Props & { groupsLink?: ReactNode }) {
   return (
     <>
       <div className="field">
         <span className="label">Reviewers per Submission</span>
+        {groupsLink ? (
+          <div className="value">Everyone in the Act's Review Groups {groupsLink}</div>
+        ) : (
         <div className="stepper">
           <button
             type="button"
@@ -181,6 +187,7 @@ export function ReviewSettings({ form, set }: Props) {
             onClick={() => set('reviewers', form.reviewers + 1)}
           >+</button>
         </div>
+        )}
       </div>
       <div className="field">
         <span className="label">When Reviewers Disagree</span>

@@ -12,6 +12,7 @@ import {
   FaqSettings, FileSettings, FormSettings, ProjectTypeChoices, ReviewIntro, ReviewSettings, ShowSettings, TagsHeading,
 } from '../components/SettingsFields'
 import EmailTemplates from './EmailTemplates'
+import ReviewGroupsSection from './ReviewGroupsSection'
 import FormFieldsSection from './FormFieldsSection'
 import TeamSection from './TeamSection'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -38,7 +39,7 @@ function toTag(r: TagRow): Tag {
   }
 }
 
-type SectionId = 'basics' | 'team' | 'form' | 'faq' | 'review' | 'emails' | 'files' | 'show'
+type SectionId = 'basics' | 'team' | 'form' | 'faq' | 'review' | 'groups' | 'emails' | 'files' | 'show'
 
 const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form)[] }[] = [
   { id: 'basics', label: 'Basics', save: 'Save Basics', keys: ['name', 'slug', 'closesAt', 'projectType'] },
@@ -52,6 +53,7 @@ const SECTIONS: { id: SectionId; label: string; save?: string; keys: (keyof Form
   },
   { id: 'faq', label: 'FAQ Page', save: 'Save FAQ Page', keys: ['faqEnabled', 'faq'] },
   { id: 'review', label: 'Reviewing', save: 'Save Review Rules', keys: ['reviewers', 'decisionRule', 'scoreRequired'] },
+  { id: 'groups', label: 'Review Groups', keys: [] }, // each change saves on its own
   { id: 'emails', label: 'Emails', keys: [] }, // templates save one status at a time
   { id: 'files', label: 'Files', save: 'Save File Settings', keys: ['retention', 'graceDays'] },
   { id: 'show', label: 'Show', save: 'Save Show Settings', keys: ['targetMinutes'] },
@@ -234,6 +236,8 @@ export default function ProjectSettings() {
         {current.id === 'team' && notice && <p className="error notice">{notice}</p>}
         {current.id === 'team' ? (
           <TeamSection projectId={projectId} canEdit={canEdit} />
+        ) : current.id === 'groups' ? (
+          <ReviewGroupsSection projectId={projectId} canEdit={canEdit} />
         ) : current.id === 'emails' ? (
           <EmailTemplates
             templates={templates}
@@ -295,6 +299,17 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [editingDeadline, setEditingDeadline] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [groupMode, setGroupMode] = useState(false)
+
+  useEffect(() => {
+    if (section.id !== 'review') return
+    supabase
+      .from('review_groups')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', projectId)
+      .eq('untagged', false)
+      .then(({ count }) => setGroupMode(!!count))
+  }, [projectId, section.id])
 
   const set: SetForm = (key, value) => {
     setForm((f) => ({ ...f!, [key]: value }))
@@ -420,7 +435,13 @@ function SectionForm({ projectId, section, form, setForm, saved, dirty, canEdit,
             </div>
           )}
           {section.id === 'faq' && <FaqSettings form={form} set={set} />}
-          {section.id === 'review' && <ReviewSettings form={form} set={set} />}
+          {section.id === 'review' && (
+            <ReviewSettings
+              form={form}
+              set={set}
+              groupsLink={groupMode ? <Link to={`/projects/${projectId}/settings/groups`}>Change</Link> : undefined}
+            />
+          )}
           {section.id === 'files' && <FileSettings form={form} set={set} />}
           {section.id === 'show' && <ShowSettings form={form} set={set} />}
         </div>

@@ -23,7 +23,33 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "assignments": {
+            "assignment_groups": {
+                  Row: {
+                    "assignment_id": string,"group_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assignment_id": string,"group_id": string
+                  }
+                  Update: {
+                    "assignment_id"?: string,"group_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assignment_groups_assignment_id_fkey"
+      columns: ["assignment_id"]
+isOneToOne: false
+      referencedRelation: "assignments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assignment_groups_group_id_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "review_groups"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"assignments": {
                   Row: {
                     "assigned_at": string,"assigned_by": string | null,"id": string,"member_id": string,"submission_id": string
                   }
@@ -215,14 +241,14 @@ isOneToOne: false
                   ]
                 },"project_fields": {
                   Row: {
-                    "archived_at": string | null,"created_at": string,"id": string,"label": string,"options": (string)[] | null,"placeholder": string | null,"position": number,"project_id": string,"required": boolean,"type": Database["public"]['Enums']["field_type"]
+                    "archived_at": string | null,"created_at": string,"hidden_options": (string)[],"id": string,"is_category": boolean,"label": string,"options": (string)[] | null,"placeholder": string | null,"position": number,"project_id": string,"required": boolean,"type": Database["public"]['Enums']["field_type"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"created_at"?: string,"id"?: string,"label": string,"options"?: (string)[] | null,"placeholder"?: string | null,"position": number,"project_id": string,"required"?: boolean,"type": Database["public"]['Enums']["field_type"]
+                    "archived_at"?: string | null,"created_at"?: string,"hidden_options"?: (string)[],"id"?: string,"is_category"?: boolean,"label": string,"options"?: (string)[] | null,"placeholder"?: string | null,"position": number,"project_id": string,"required"?: boolean,"type": Database["public"]['Enums']["field_type"]
                   }
                   Update: {
-                    "archived_at"?: string | null,"created_at"?: string,"id"?: string,"label"?: string,"options"?: (string)[] | null,"placeholder"?: string | null,"position"?: number,"project_id"?: string,"required"?: boolean,"type"?: Database["public"]['Enums']["field_type"]
+                    "archived_at"?: string | null,"created_at"?: string,"hidden_options"?: (string)[],"id"?: string,"is_category"?: boolean,"label"?: string,"options"?: (string)[] | null,"placeholder"?: string | null,"position"?: number,"project_id"?: string,"required"?: boolean,"type"?: Database["public"]['Enums']["field_type"]
                   }
                   Relationships: [
                     {
@@ -275,17 +301,89 @@ isOneToOne: false
                   ]
                 },"projects": {
                   Row: {
-                    "accepted_kinds": (Database["public"]['Enums']["media_kind"])[],"agreement_text": string | null,"auto_assigned_at": string | null,"created_at": string,"decision_rule": Database["public"]['Enums']["decision_rule"],"description_label": string,"file_label": string,"file_requirement": Database["public"]['Enums']["file_requirement"],"id": string,"max_duration_seconds": number | null,"max_participants": number | null,"name": string,"participant_label": string,"participants_label": string,"project_type": Database["public"]['Enums']["project_type"],"results_sending_until": string | null,"results_sent_at": string | null,"retention_grace_days": number,"retention_policy": Database["public"]['Enums']["retention_policy"],"reviewers_per_submission": number,"score_required": boolean,"faq": Json,"faq_enabled": boolean,"show_enabled": boolean | null,"slug": string,"submissions_close_at": string,"target_show_seconds": number | null,"title_label": string
+                    "accepted_kinds": (Database["public"]['Enums']["media_kind"])[],"agreement_text": string | null,"auto_assigned_at": string | null,"created_at": string,"decision_rule": Database["public"]['Enums']["decision_rule"],"description_label": string,"faq": NonNullable<Json>,"faq_enabled": boolean,"file_label": string,"file_requirement": Database["public"]['Enums']["file_requirement"],"id": string,"max_duration_seconds": number | null,"max_participants": number | null,"name": string,"participant_label": string,"participants_label": string,"project_type": Database["public"]['Enums']["project_type"],"results_sending_until": string | null,"results_sent_at": string | null,"retention_grace_days": number,"retention_policy": Database["public"]['Enums']["retention_policy"],"reviewers_per_submission": number,"score_required": boolean,"show_enabled": boolean | null,"slug": string,"submissions_close_at": string,"target_show_seconds": number | null,"title_label": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_kinds"?: (Database["public"]['Enums']["media_kind"])[],"agreement_text"?: string | null,"auto_assigned_at"?: string | null,"created_at"?: string,"decision_rule"?: Database["public"]['Enums']["decision_rule"],"description_label"?: string,"file_label"?: string,"file_requirement"?: Database["public"]['Enums']["file_requirement"],"id"?: string,"max_duration_seconds"?: number | null,"max_participants"?: number | null,"name": string,"participant_label"?: string,"participants_label"?: string,"project_type"?: Database["public"]['Enums']["project_type"],"results_sending_until"?: string | null,"results_sent_at"?: string | null,"retention_grace_days"?: number,"retention_policy"?: Database["public"]['Enums']["retention_policy"],"reviewers_per_submission"?: number,"score_required"?: boolean,"faq"?: Json,"faq_enabled"?: boolean,"show_enabled"?: never,"slug": string,"submissions_close_at": string,"target_show_seconds"?: number | null,"title_label"?: string
+                    "accepted_kinds"?: (Database["public"]['Enums']["media_kind"])[],"agreement_text"?: string | null,"auto_assigned_at"?: string | null,"created_at"?: string,"decision_rule"?: Database["public"]['Enums']["decision_rule"],"description_label"?: string,"faq"?: NonNullable<Json>,"faq_enabled"?: boolean,"file_label"?: string,"file_requirement"?: Database["public"]['Enums']["file_requirement"],"id"?: string,"max_duration_seconds"?: number | null,"max_participants"?: number | null,"name": string,"participant_label"?: string,"participants_label"?: string,"project_type"?: Database["public"]['Enums']["project_type"],"results_sending_until"?: string | null,"results_sent_at"?: string | null,"retention_grace_days"?: number,"retention_policy"?: Database["public"]['Enums']["retention_policy"],"reviewers_per_submission"?: number,"score_required"?: boolean,"show_enabled"?: never,"slug": string,"submissions_close_at": string,"target_show_seconds"?: number | null,"title_label"?: string
                   }
                   Update: {
-                    "accepted_kinds"?: (Database["public"]['Enums']["media_kind"])[],"agreement_text"?: string | null,"auto_assigned_at"?: string | null,"created_at"?: string,"decision_rule"?: Database["public"]['Enums']["decision_rule"],"description_label"?: string,"file_label"?: string,"file_requirement"?: Database["public"]['Enums']["file_requirement"],"id"?: string,"max_duration_seconds"?: number | null,"max_participants"?: number | null,"name"?: string,"participant_label"?: string,"participants_label"?: string,"project_type"?: Database["public"]['Enums']["project_type"],"results_sending_until"?: string | null,"results_sent_at"?: string | null,"retention_grace_days"?: number,"retention_policy"?: Database["public"]['Enums']["retention_policy"],"reviewers_per_submission"?: number,"score_required"?: boolean,"faq"?: Json,"faq_enabled"?: boolean,"show_enabled"?: never,"slug"?: string,"submissions_close_at"?: string,"target_show_seconds"?: number | null,"title_label"?: string
+                    "accepted_kinds"?: (Database["public"]['Enums']["media_kind"])[],"agreement_text"?: string | null,"auto_assigned_at"?: string | null,"created_at"?: string,"decision_rule"?: Database["public"]['Enums']["decision_rule"],"description_label"?: string,"faq"?: NonNullable<Json>,"faq_enabled"?: boolean,"file_label"?: string,"file_requirement"?: Database["public"]['Enums']["file_requirement"],"id"?: string,"max_duration_seconds"?: number | null,"max_participants"?: number | null,"name"?: string,"participant_label"?: string,"participants_label"?: string,"project_type"?: Database["public"]['Enums']["project_type"],"results_sending_until"?: string | null,"results_sent_at"?: string | null,"retention_grace_days"?: number,"retention_policy"?: Database["public"]['Enums']["retention_policy"],"reviewers_per_submission"?: number,"score_required"?: boolean,"show_enabled"?: never,"slug"?: string,"submissions_close_at"?: string,"target_show_seconds"?: number | null,"title_label"?: string
                   }
                   Relationships: [
                     
+                  ]
+                },"review_group_members": {
+                  Row: {
+                    "group_id": string,"member_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "group_id": string,"member_id": string
+                  }
+                  Update: {
+                    "group_id"?: string,"member_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "review_group_members_group_id_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "review_groups"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "review_group_members_member_id_fkey"
+      columns: ["member_id"]
+isOneToOne: false
+      referencedRelation: "project_members"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"review_group_tags": {
+                  Row: {
+                    "group_id": string,"tag_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "group_id": string,"tag_id": string
+                  }
+                  Update: {
+                    "group_id"?: string,"tag_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "review_group_tags_group_id_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "review_groups"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "review_group_tags_tag_id_fkey"
+      columns: ["tag_id"]
+isOneToOne: true
+      referencedRelation: "tags"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"review_groups": {
+                  Row: {
+                    "created_at": string,"id": string,"name": string,"project_id": string,"untagged": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"name": string,"project_id": string,"untagged"?: boolean
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"name"?: string,"project_id"?: string,"untagged"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "review_groups_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"reviewer_changes": {
                   Row: {
@@ -367,14 +465,14 @@ isOneToOne: false
                   ]
                 },"submission_tags": {
                   Row: {
-                    "created_at": string,"discarded_at": string | null,"member_id": string,"submission_id": string,"tag_id": string
+                    "category": boolean,"created_at": string,"discarded_at": string | null,"id": string,"member_id": string | null,"submission_id": string,"tag_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"discarded_at"?: string | null,"member_id": string,"submission_id": string,"tag_id": string
+                    "category"?: boolean,"created_at"?: string,"discarded_at"?: string | null,"id"?: string,"member_id"?: string | null,"submission_id": string,"tag_id": string
                   }
                   Update: {
-                    "created_at"?: string,"discarded_at"?: string | null,"member_id"?: string,"submission_id"?: string,"tag_id"?: string
+                    "category"?: boolean,"created_at"?: string,"discarded_at"?: string | null,"id"?: string,"member_id"?: string | null,"submission_id"?: string,"tag_id"?: string
                   }
                   Relationships: [
                     {
@@ -472,11 +570,17 @@ isOneToOne: true
             "add_default_email_templates":
 { Args: { "p_project_id": string }; Returns: undefined
                            },
+"add_project_invites":
+{ Args: { "p_owner_email": string,"p_project_id": string,"p_settings": Json }; Returns: undefined
+                           },
 "add_reviewer":
 { Args: { "p_member_id": string,"p_reason"?: string,"p_submission_id": string }; Returns: undefined
                            },
 "add_tag":
 { Args: { "p_name": string,"p_project_id": string }; Returns: string
+                           },
+"apply_decision_rule":
+{ Args: { "p_choices": (Database["public"]['Enums']["vote_choice"])[],"p_rule": Database["public"]['Enums']["decision_rule"] }; Returns: Record<string, unknown>
                            },
 "apply_project_settings":
 { Args: { "p_owner_id": string,"p_project_id": string,"p_settings": Json }; Returns: undefined
@@ -494,14 +598,23 @@ isOneToOne: true
               "assigned_count": number,"short_count": number
             }[]
                            },
+"assignment_started":
+{ Args: { "p_project_id": string }; Returns: boolean
+                           },
 "begin_follow_up_send":
 { Args: { "p_project_id": string }; Returns: string
                            },
 "begin_results_send":
 { Args: { "p_project_id": string }; Returns: string
                            },
+"can_review":
+{ Args: { "p_member_id": string,"p_submission_id": string }; Returns: boolean
+                           },
 "can_see_votes":
 { Args: { "p_submission_id": string }; Returns: boolean
+                           },
+"category_tag_ids":
+{ Args: { "p_project_id": string }; Returns: string[]
                            },
 "claim_expired_originals":
 { Args: { "p_limit"?: number }; Returns: {
@@ -527,6 +640,8 @@ isOneToOne: true
 "created_at": string,
 "decision_rule": Database["public"]['Enums']["decision_rule"],
 "description_label": string,
+"faq": NonNullable<Json>,
+"faq_enabled": boolean,
 "file_label": string,
 "file_requirement": Database["public"]['Enums']["file_requirement"],
 "id": string,
@@ -542,8 +657,6 @@ isOneToOne: true
 "retention_policy": Database["public"]['Enums']["retention_policy"],
 "reviewers_per_submission": number,
 "score_required": boolean,
-"faq": Json,
-"faq_enabled": boolean,
 "show_enabled": boolean | null,
 "slug": string,
 "submissions_close_at": string,
@@ -592,6 +705,11 @@ isOneToOne: true
               "body": string,"subject": string
             }[]
                            },
+"delete_project":
+{ Args: { "p_project_id": string }; Returns: {
+              "converted_key": string,"original_key": string
+            }[]
+                           },
 "delete_submission":
 { Args: { "p_submission_id": string }; Returns: {
               "converted_key": string,"original_key": string
@@ -611,20 +729,23 @@ isOneToOne: true
               "recipient_email": string,"status_now": Database["public"]['Enums']["submission_status"],"status_sent": Database["public"]['Enums']["submission_status"],"submission_id": string
             }[]
                            },
-"get_public_form":
-{ Args: { "p_slug": string }; Returns: {
-              "accepted_kinds": (Database["public"]['Enums']["media_kind"])[],"agreement_text": string,"description_label": string,"file_label": string,"file_requirement": Database["public"]['Enums']["file_requirement"],"is_open": boolean,"max_duration_seconds": number,"max_participants": number,"name": string,"organizer_email": string,"participant_label": string,"participants_label": string,"project_id": string,"submissions_close_at": string,"title_label": string
-            }[]
-                           },
 "get_public_faq":
 { Args: { "p_slug": string }; Returns: {
               "faq": Json,"name": string
+            }[]
+                           },
+"get_public_form":
+{ Args: { "p_slug": string }; Returns: {
+              "accepted_kinds": (Database["public"]['Enums']["media_kind"])[],"agreement_text": string,"description_label": string,"file_label": string,"file_requirement": Database["public"]['Enums']["file_requirement"],"is_open": boolean,"max_duration_seconds": number,"max_participants": number,"name": string,"organizer_email": string,"participant_label": string,"participants_label": string,"project_id": string,"submissions_close_at": string,"title_label": string
             }[]
                            },
 "get_public_form_fields":
 { Args: { "p_slug": string }; Returns: {
               "id": string,"label": string,"options": (string)[],"placeholder": string,"required": boolean,"type": Database["public"]['Enums']["field_type"]
             }[]
+                           },
+"group_mode":
+{ Args: { "p_project_id": string }; Returns: boolean
                            },
 "insert_project_with_owner":
 { Args: { "p_name": string,"p_owner_email": string,"p_owner_id": string,"p_settings"?: Json,"p_slug": string,"p_submissions_close_at": string }; Returns: {
@@ -634,6 +755,8 @@ isOneToOne: true
 "created_at": string,
 "decision_rule": Database["public"]['Enums']["decision_rule"],
 "description_label": string,
+"faq": NonNullable<Json>,
+"faq_enabled": boolean,
 "file_label": string,
 "file_requirement": Database["public"]['Enums']["file_requirement"],
 "id": string,
@@ -649,8 +772,6 @@ isOneToOne: true
 "retention_policy": Database["public"]['Enums']["retention_policy"],
 "reviewers_per_submission": number,
 "score_required": boolean,
-"faq": Json,
-"faq_enabled": boolean,
 "show_enabled": boolean | null,
 "slug": string,
 "submissions_close_at": string,
@@ -666,6 +787,9 @@ isOneToOne: true
 "invoke_job_sweep":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
+"is_category_tag":
+{ Args: { "p_tag_id": string }; Returns: boolean
+                           },
 "is_final_status":
 { Args: { "p_status": Database["public"]['Enums']["submission_status"] }; Returns: boolean
                            },
@@ -677,6 +801,9 @@ isOneToOne: true
                            },
 "is_site_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"is_valid_faq":
+{ Args: { "p_faq": Json }; Returns: boolean
                            },
 "my_member_id":
 { Args: { "p_project_id": string }; Returns: string
@@ -737,17 +864,29 @@ isOneToOne: true
               "assignment_count": number,"email": string,"member_id": string,"restored_vote": Database["public"]['Enums']["vote_choice"],"was_on_act": boolean
             }[]
                            },
+"set_submission_categories":
+{ Args: { "p_submission_id": string,"p_tag_ids": (string)[] }; Returns: undefined
+                           },
 "set_submission_status":
 { Args: { "p_expected_status"?: Database["public"]['Enums']["submission_status"],"p_reason"?: string,"p_status": Database["public"]['Enums']["submission_status"],"p_submission_id": string }; Returns: undefined
                            },
 "start_reviewer_change":
 { Args: { "p_member_id": string,"p_submission_id": string }; Returns: Record<string, unknown>
                            },
+"submission_groups":
+{ Args: { "p_submission_id": string }; Returns: string[]
+                           },
 "swap_reviewer":
 { Args: { "p_assignment_id": string,"p_new_member_id": string,"p_reason"?: string }; Returns: undefined
                            },
 "sweep_jobs":
 { Args: { "p_limit"?: number,"p_max_attempts"?: number,"p_queued_grace"?: string }; Returns: string[]
+                           },
+"sync_project_groups":
+{ Args: { "p_project_id": string }; Returns: undefined
+                           },
+"sync_review_groups":
+{ Args: { "p_reason"?: string,"p_submission_id": string }; Returns: Record<string, unknown>
                            }
           }
           Enums: {

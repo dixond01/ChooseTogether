@@ -5,6 +5,7 @@ import { callFunction } from '../lib/functions'
 import ConfirmDialog from '../components/ConfirmDialog'
 import Player, { type Media } from '../components/Player'
 import History, { type LogRow } from '../components/History'
+import CategoryTags from '../components/CategoryTags'
 import {
   formatDuration, isFinal, loadAccess, loadReviewerChanges, one, STATUS_LABELS, VOTE_LABELS,
   type Status, type VoteChoice,
@@ -21,8 +22,10 @@ type Column = {
   id: string
   email: string
   vote: { choice: VoteChoice; score: number | null; notes: string | null } | null
+  // Names of the review groups this vote counts for.
+  groups: string[]
 }
-type Act = { id: string; title: string; status: Status; duration: number | null; tags: string[] }
+type Act = { id: string; title: string; status: Status; duration: number | null; tags: string[]; categoryIds: string[] }
 type DecideData = {
   sub: {
     id: string
@@ -40,6 +43,9 @@ type DecideData = {
   resultsSent: boolean
   // People whose last email about this act named a different status.
   followUps: number
+  // For the Categories editor.
+  tagPool: { id: string; name: string }[]
+  categoryIds: string[]
 }
 
 const DECISIONS: [Final, string][] = [
@@ -49,7 +55,7 @@ const DECISIONS: [Final, string][] = [
 ]
 
 async function fetchDecide(projectId: string, submissionId: string): Promise<DecideData | { error: string }> {
-  const [s, p, a, all, lg, swaps, fu] = await Promise.all([
+  const [s, p, a, all, lg, swaps, fu, pool, cats, grs] = await Promise.all([
     supabase
       .from('submissions')
       .select(`id, act_title, description, status,
@@ -63,11 +69,11 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
     supabase.from('projects').select('project_type, target_show_seconds, results_sent_at').eq('id', projectId).maybeSingle(),
     supabase
       .from('assignments')
-      .select('id, member:project_members!assignments_member_id_fkey(email, revoked_at), votes(choice, score, notes, discarded_at)')
+      .select('id, member:project_members!assignments_member_id_fkey(email, revoked_at), votes(choice, score, notes, discarded_at), assignment_groups(group_id)')
       .eq('submission_id', submissionId),
     supabase
       .from('submissions')
-      .select('id, act_title, status, media_files(duration_seconds), submission_tags(discarded_at, tags(name))')
+      .select('id, act_title, status, media_files(duration_seconds), submission_tags(tag_id, category, discarded_at, tags(name))')
       .eq('project_id', projectId)
       .order('submitted_at'),
     supabase
@@ -77,6 +83,9 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
       .order('created_at', { ascending: false }),
     loadReviewerChanges(submissionId),
     supabase.rpc('follow_ups_needed', { p_project_id: projectId }),
+    supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
+    supabase.rpc('category_tag_ids', { p_project_id: projectId }),
+    supabase.from('review_groups').select('id, name').eq('project_id', projectId),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   if (p.error || !p.data || a.error || all.error) {
@@ -91,9 +100,14 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
     const vote = v && !v.discarded_at ? { choice: v.choice, score: v.score, notes: v.notes } : null
     // A reviewer who left without voting no longer counts.
     if (!member || (member.revoked_at && !vote)) continue
-    columns.push({ id: x.id, email: member.email, vote })
+    const groups = x.assignment_groups
+      .map((g) => grs.data?.find((r) => r.id === g.group_id)?.name)
+      .filter((n): n is string => !!n)
+      .sort()
+    columns.push({ id: x.id, email: member.email, vote, groups })
   }
-  columns.sort((x, y) => x.email.localeCompare(y.email))
+  // Grouped by review group, so each group's votes sit together.
+  columns.sort((x, y) => (x.groups[0] ?? '￿').localeCompare(y.groups[0] ?? '￿') || x.email.localeCompare(y.email))
 
   return {
     sub: {
@@ -140,10 +154,13 @@ async function fetchDecide(projectId: string, submissionId: string): Promise<Dec
             .filter((n): n is string => !!n),
         ),
       ].sort(),
+      categoryIds: (x.submission_tags ?? []).filter((t) => !t.discarded_at && t.category).map((t) => t.tag_id),
     })),
     targetSeconds: p.data.project_type === 'show' ? p.data.target_show_seconds : null,
     resultsSent: !!p.data.results_sent_at,
     followUps: (fu.data ?? []).filter((x) => x.submission_id === submissionId).length,
+    tagPool: pool.data ?? [],
+    categoryIds: (cats.data ?? []) as unknown as string[],
   }
 }
 
@@ -211,7 +228,11 @@ function Decide() {
 
   const votes = columns.flatMap((c) => (c.vote ? [c.vote.choice] : []))
   const disagree = new Set(votes).size > 1
-  const tags = acts.find((x) => x.id === sub.id)?.tags ?? []
+  const thisAct = acts.find((x) => x.id === sub.id)
+  const categoryNames = (thisAct?.categoryIds ?? []).map((id) => data.tagPool.find((t) => t.id === id)?.name)
+  // Reviewers' tags; categories show on their own.
+  const tags = (thisAct?.tags ?? []).filter((t) => !categoryNames.includes(t))
+  const showGroups = columns.some((c) => c.groups.length > 0)
   const changed = choice !== null && choice !== sub.status
 
   async function save(to: Status, then: 'stay' | 'next') {
@@ -303,6 +324,12 @@ function Decide() {
                 </tr>
               </thead>
               <tbody>
+                {showGroups && (
+                  <tr>
+                    <th scope="row">Group</th>
+                    {columns.map((c) => <td key={c.id} className="muted">{c.groups.join(', ')}</td>)}
+                  </tr>
+                )}
                 <tr>
                   <th scope="row">Vote</th>
                   {columns.map((c) => (
@@ -321,6 +348,19 @@ function Decide() {
                 </tr>
               </tbody>
             </table>
+          </div>
+        )}
+        {(data.categoryIds.length > 0 || (thisAct?.categoryIds.length ?? 0) > 0) && (
+          <div className="decide-tags">
+            <span className="decide-tags-label">Categories</span>
+            <CategoryTags
+              submissionId={sub.id}
+              tags={data.tagPool}
+              categoryIds={data.categoryIds}
+              current={thisAct?.categoryIds ?? []}
+              canEdit
+              onSaved={() => setVersion((v) => v + 1)}
+            />
           </div>
         )}
         {tags.length > 0 && (

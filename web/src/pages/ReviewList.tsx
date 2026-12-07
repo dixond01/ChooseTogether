@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { supabase } from '../lib/supabase'
 import { callFunction } from '../lib/functions'
 import VotePill from '../components/VotePill'
+import TagFilter from '../components/TagFilter'
+import { EMPTY_TAG_FILTER, matchesTags, tagFilterCount, type TagFilterState } from '../lib/tagFilter'
 import ConfirmDialog from '../components/ConfirmDialog'
 import {
   formatDuration, loadAccess, loadQueue, one, isFinal, STATUS_LABELS, STATUSES,
@@ -17,6 +19,7 @@ type Row = {
   duration: number | null
   processing: string | null
   tagIds: string[]
+  categoryIds: string[]
   // My assignment on it, if any, and my vote.
   mine: boolean
   myVote: VoteChoice | null
@@ -34,11 +37,12 @@ type ListData = {
   access: Access
   rows: Row[]
   tags: { id: string; name: string }[]
+  projectCategoryIds: string[]
   queue: string[]
 }
 
 async function fetchList(projectId: string): Promise<ListData | { error: string }> {
-  const [access, p, s, t] = await Promise.all([
+  const [access, p, s, t, cats] = await Promise.all([
     loadAccess(projectId),
     supabase.from('projects').select('name').eq('id', projectId).maybeSingle(),
     supabase
@@ -48,10 +52,11 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
       .select(`id, act_title, status, submitted_at,
                media_files(duration_seconds, processing_status),
                assignments(member_id, votes(choice, discarded_at)),
-               submission_tags(tag_id, discarded_at),
+               submission_tags(tag_id, discarded_at, category),
                email_log(count)`)
       .eq('project_id', projectId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
+    supabase.rpc('category_tag_ids', { p_project_id: projectId }),
   ])
   if (p.error || !p.data || s.error) {
     return { error: p.error?.message ?? s.error?.message ?? 'Project not found, or you no longer have access.' }
@@ -67,7 +72,13 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
       submittedAt: x.submitted_at,
       duration: media?.duration_seconds ?? null,
       processing: media?.processing_status ?? null,
-      tagIds: [...new Set(x.submission_tags.filter((st) => !st.discarded_at).map((st) => st.tag_id))],
+      // Category tags first.
+      tagIds: [...new Set(
+        x.submission_tags.filter((st) => !st.discarded_at)
+          .sort((a, b) => Number(b.category) - Number(a.category))
+          .map((st) => st.tag_id),
+      )],
+      categoryIds: x.submission_tags.filter((st) => !st.discarded_at && st.category).map((st) => st.tag_id),
       mine: !!mineA,
       myVote: myVote && !myVote.discarded_at ? myVote.choice : null,
       votes: x.assignments.filter((a) => {
@@ -80,7 +91,10 @@ async function fetchList(projectId: string): Promise<ListData | { error: string 
     }
   })
   const queue = access.memberId ? await loadQueue(access.memberId) : []
-  return { projectName: p.data.name, access, rows, tags: t.data ?? [], queue }
+  return {
+    projectName: p.data.name, access, rows, tags: t.data ?? [], queue,
+    projectCategoryIds: (cats.data ?? []) as unknown as string[],
+  }
 }
 
 export default function ReviewList() {
@@ -95,7 +109,7 @@ export default function ReviewList() {
   const [version, setVersion] = useState(0)
 
   const [statusFilter, setStatusFilter] = useState<Status[]>([])
-  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER)
   const [voted, setVoted] = useState<Voted>('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortState>({ key: 'submitted', asc: true })
@@ -131,7 +145,7 @@ export default function ReviewList() {
       (r) =>
         (!reviewerView || r.mine) &&
         (statusFilter.length === 0 || statusFilter.includes(r.status)) &&
-        tagFilter.every((t) => r.tagIds.includes(t)) &&
+        matchesTags(tagFilter, r.tagIds, r.categoryIds) &&
         (voted === 'all' || (r.mine && (voted === 'voted') === (r.myVote !== null))),
     )
     const dir = sort.asc ? 1 : -1
@@ -154,15 +168,15 @@ export default function ReviewList() {
     )
   }
   if (!data || !rows || !access) return <p className="loading">Loading…</p>
-  const { projectName, tags, queue } = data
+  const { projectName, tags, queue, projectCategoryIds } = data
 
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const presentStatuses = STATUSES.filter((s) => rows.some((r) => r.status === s))
-  const activeFilters = statusFilter.length + tagFilter.length + (voted === 'all' ? 0 : 1)
+  const activeFilters = statusFilter.length + tagFilterCount(tagFilter) + (voted === 'all' ? 0 : 1)
   function clearFilters() {
     setStatusFilter([])
-    setTagFilter([])
+    setTagFilter(EMPTY_TAG_FILTER)
     setVoted('all')
   }
 
@@ -172,7 +186,9 @@ export default function ReviewList() {
         <Link to={`/projects/${projectId}/review/${r.id}`}>{r.title}</Link>
         {r.tagIds.length > 0 && (
           <span className="mini-tags under-title">
-            {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
+            {r.tagIds.map((id) => (
+              <span key={id} className={`tag small${r.categoryIds.includes(id) ? ' category' : ''}`}>{tagName(id)}</span>
+            ))}
           </span>
         )}
       </td>
@@ -188,7 +204,9 @@ export default function ReviewList() {
       <td>{STATUS_LABELS[r.status]}</td>
       <td className="tags-cell">
         <span className="mini-tags">
-          {r.tagIds.map((id) => <span key={id} className="tag small">{tagName(id)}</span>)}
+          {r.tagIds.map((id) => (
+              <span key={id} className={`tag small${r.categoryIds.includes(id) ? ' category' : ''}`}>{tagName(id)}</span>
+            ))}
         </span>
       </td>
       {grouped && (
@@ -330,22 +348,13 @@ export default function ReviewList() {
                 </div>
               )}
               {tags.length > 0 && (
-                <div className="filter-row">
-                  <span className="label">Tags</span>
-                  <div className="chips" role="group" aria-label="Tags">
-                    {tags.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className="fchip"
-                        aria-pressed={tagFilter.includes(t.id)}
-                        onClick={() => setTagFilter((f) => toggle(f, t.id))}
-                      >
-                        {t.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <TagFilter
+                  tags={tags}
+                  categoryIds={projectCategoryIds}
+                  value={tagFilter}
+                  onChange={setTagFilter}
+                  showNoCategory={access.isManager && projectCategoryIds.length > 0}
+                />
               )}
             </div>
           )}
