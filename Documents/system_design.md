@@ -140,7 +140,7 @@ sequenceDiagram
 
 ## Failover and reliability
 - R2 and Supabase are managed services, so there are no servers to fail over.
-- **Free Supabase projects pause after about a week of inactivity**, and the free tier has limited backups. Run a scheduled `pg_dump` backup and keep the project active during the show period.
+- **Free Supabase projects pause after about a week of inactivity**, and the free tier has limited backups. Two things keep the project active: the 5-minute pg_cron sweep calls an Edge Function through the public API, and a daily **GitHub Actions keep-alive workflow** (`keep-alive.yml`) reads one row through the REST API with the anon key, from outside Supabase. GitHub turns off scheduled workflows after 60 days without repo activity, so re-enable it in the Actions tab if that happens. Run a scheduled `pg_dump` backup during the show period.
 - If Lambda invocation fails, submissions still succeed and wait as `queued`, and the sweep retries them.
 - Emails are logged with the provider's message ID, so failed sends can be found and retried.
 
@@ -156,4 +156,4 @@ sequenceDiagram
 | AI API (stretch) | Cents per suggestion run |
 
 ## New technologies (flagged per AGENTS.md)
-Supabase (Auth, RLS, Edge Functions on Deno, pg_cron, pg_net, Vault), Cloudflare R2 + signed URLs, ffmpeg, AWS Lambda with an ffmpeg layer or container image, Resend, Cloudflare Turnstile, Vite, GitHub Pages + a GitHub Actions deploy workflow.
+Supabase (Auth, RLS, Edge Functions on Deno, pg_cron, pg_net, Vault), Cloudflare R2 + signed URLs, ffmpeg, AWS Lambda with an ffmpeg layer or container image, Resend, Cloudflare Turnstile, Vite, GitHub Pages + GitHub Actions (deploy and daily keep-alive workflows).

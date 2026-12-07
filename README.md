@@ -137,6 +137,7 @@ The frontend is a React + TypeScript app built with Vite and hosted on GitHub Pa
 - Every service is managed (Supabase, R2, Lambda, Resend, GitHub Pages), so there are no servers of my own to fail over.
 - A submission doesn't depend on conversion. If the Lambda call fails, the submission is still saved and its conversion job waits as `queued`.
 - A pg_cron job runs every 5 minutes. It requeues jobs whose Lambda crashed or timed out (their lease expired), re-invokes jobs that were never picked up, and marks a job `failed` after 3 attempts. A team member can then run Reprocess, which retries in a safer mode as long as the original file still exists.
+- Free Supabase projects pause after about a week without activity. The 5-minute sweep calls an Edge Function through the public API, and a daily GitHub Actions workflow (`.github/workflows/keep-alive.yml`) also queries the REST API from outside Supabase, so the project stays awake between shows.
 - Every email is logged with Resend's message ID and a sent or failed result, so failed sends can be found and sent again.
 
 ### Scaling
