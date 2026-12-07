@@ -53,6 +53,10 @@ export type FieldDraft = {
   required: boolean
   placeholder: string | null
   options: string[] | null
+  // Single/multiple choice only: every option is a tag (the category field).
+  is_category?: boolean
+  // Options with answers that are left off the form.
+  hidden_options?: string[]
 }
 
 // What a manager picks when inviting someone. Stored as role + in_review_rotation

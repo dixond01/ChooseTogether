@@ -6,6 +6,8 @@ import { formatShortDate } from '../lib/format'
 import { formatDuration, isFinal, one, STATUS_LABELS, type Status } from '../lib/review'
 import { useAccess } from '../lib/useAccess'
 import ConfirmDialog from '../components/ConfirmDialog'
+import TagFilter from '../components/TagFilter'
+import { EMPTY_TAG_FILTER, matchesTags, type TagFilterState } from '../lib/tagFilter'
 
 type Final = 'selected' | 'waitlisted' | 'not_selected'
 type Act = {
@@ -15,6 +17,8 @@ type Act = {
   duration: number | null
   score: number | null // average of the scores this user can see
   tags: string[]
+  tagIds: string[]
+  categoryIds: string[]
   // Result emails (managers only; zeros for others): distinct participant
   // emails, how many have a sent email, how many only failed.
   mail: { recipients: number; sent: number; failed: number }
@@ -29,6 +33,8 @@ type ResultsData = {
   templates: Template[]
   // Set when who-was-emailed couldn't be loaded; sending waits for it.
   mailError: string | null
+  tagPool: { id: string; name: string }[]
+  projectCategoryIds: string[]
 }
 
 const FINALS: Final[] = ['selected', 'waitlisted', 'not_selected']
@@ -53,7 +59,7 @@ function orderActs(acts: Act[]) {
 }
 
 async function fetchResults(projectId: string, isManager: boolean): Promise<ResultsData | { error: string }> {
-  const [p, s, t] = await Promise.all([
+  const [p, s, t, pool, cats] = await Promise.all([
     supabase
       .from('projects')
       .select('project_type, target_show_seconds, results_sent_at')
@@ -62,12 +68,14 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
     supabase
       .from('submissions')
       .select(
-        'id, act_title, status, media_files(duration_seconds), submission_tags(discarded_at, tags(name)), assignments(votes(score, discarded_at))',
+        'id, act_title, status, media_files(duration_seconds), submission_tags(tag_id, category, discarded_at, tags(name)), assignments(votes(score, discarded_at))',
       )
       .eq('project_id', projectId),
     isManager
       ? supabase.from('email_templates').select('status, subject, body').eq('project_id', projectId)
       : Promise.resolve({ data: [], error: null }),
+    supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
+    supabase.rpc('category_tag_ids', { p_project_id: projectId }),
   ])
   if (p.error || !p.data || s.error || t.error) {
     return { error: p.error?.message ?? s.error?.message ?? t.error?.message ?? 'Project not found, or you no longer have access.' }
@@ -93,6 +101,8 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
     sentAt: p.data.results_sent_at,
     templates: (t.data ?? []) as Template[],
     mailError,
+    tagPool: pool.data ?? [],
+    projectCategoryIds: (cats.data ?? []) as unknown as string[],
     acts: s.data.map((x) => {
       const scores = (x.assignments ?? [])
         .flatMap((a) => (a.votes ?? []) as Vote[])
@@ -101,6 +111,7 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
       const tags = [
         ...new Set((x.submission_tags ?? []).filter((st) => !st.discarded_at).map((st) => one(st.tags)?.name).filter((n): n is string => !!n)),
       ].sort()
+      const live = (x.submission_tags ?? []).filter((st) => !st.discarded_at)
       return {
         id: x.id,
         title: x.act_title,
@@ -108,6 +119,8 @@ async function fetchResults(projectId: string, isManager: boolean): Promise<Resu
         duration: one(x.media_files)?.duration_seconds ?? null,
         score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
         tags,
+        tagIds: [...new Set(live.map((st) => st.tag_id))],
+        categoryIds: live.filter((st) => st.category).map((st) => st.tag_id),
         mail: mail.get(x.id) ?? { recipients: 0, sent: 0, failed: 0 },
         followUps: followUps.get(x.id) ?? 0,
       }
@@ -162,6 +175,7 @@ export default function Results() {
   const [sendResult, setSendResult] = useState<{ ok: boolean; text: string } | null>(null)
   // Bumped to reload after sending.
   const [version, setVersion] = useState(0)
+  const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER)
 
   async function send(followUp: boolean) {
     setConfirmSend(false)
@@ -210,7 +224,9 @@ export default function Results() {
   const tabParam = params.get('tab') as Tab | null
   const tab: Tab = TABS.some(([t]) => t === tabParam) ? tabParam! : 'all'
   const acts = orderActs(data.acts)
-  const shown = acts.filter((a) => inTab(tab, a.status))
+  // The tag filter narrows the list and tab counts only; sending still covers every act.
+  const filtered = acts.filter((a) => matchesTags(tagFilter, a.tagIds, a.categoryIds))
+  const shown = filtered.filter((a) => inTab(tab, a.status))
   const count = (t: Tab) => acts.filter((a) => inTab(t, a.status)).length
   const undecided = count('undecided')
   const selectedSeconds = acts.filter((a) => a.status === 'selected').reduce((sum, a) => sum + (a.duration ?? 0), 0)
@@ -263,6 +279,8 @@ export default function Results() {
           )}
         </div>
       </div>
+
+      <TimeByTag acts={data.acts} tagPool={data.tagPool} categoryIds={data.projectCategoryIds} />
 
       {isManager && (
         <section className="res-emails">
@@ -417,10 +435,22 @@ export default function Results() {
           >
             <span className={`dot res-dot-${t}`} />
             {label}
-            <span className="res-tab-count">{count(t)}</span>
+            <span className="res-tab-count">{filtered.filter((a) => inTab(t, a.status)).length}</span>
           </button>
         ))}
       </div>
+
+      {data.tagPool.length > 0 && (
+        <div className="res-filter">
+          <TagFilter
+            tags={data.tagPool}
+            categoryIds={data.projectCategoryIds}
+            value={tagFilter}
+            onChange={setTagFilter}
+            showNoCategory={isManager && data.projectCategoryIds.length > 0}
+          />
+        </div>
+      )}
 
       <div className="res-table-wrap">
         <table className="res-table">
@@ -460,6 +490,63 @@ export default function Results() {
         {shown.length === 0 && <p className="muted res-empty">No acts here yet.</p>}
       </div>
     </main>
+  )
+}
+
+// How much of the selected time each tag takes. An act with several tags
+// counts under each, so the rows can add up to more than the total. Acts
+// without a length yet (still converting, or not video/audio) are counted
+// separately.
+function TimeByTag({ acts, tagPool, categoryIds }: {
+  acts: Act[]
+  tagPool: { id: string; name: string }[]
+  categoryIds: string[]
+}) {
+  const selected = acts.filter((a) => a.status === 'selected')
+  const total = selected.reduce((sum, a) => sum + (a.duration ?? 0), 0)
+  if (selected.length === 0 || total === 0) return null
+  const noLength = selected.filter((a) => a.duration == null).length
+  const rows = tagPool
+    .map((t) => {
+      const withTag = selected.filter((a) => a.tagIds.includes(t.id))
+      return {
+        ...t,
+        category: categoryIds.includes(t.id),
+        acts: withTag.length,
+        seconds: withTag.reduce((sum, a) => sum + (a.duration ?? 0), 0),
+      }
+    })
+    .filter((r) => r.acts > 0)
+    .sort((a, b) => Number(b.category) - Number(a.category) || b.seconds - a.seconds || a.name.localeCompare(b.name))
+  const untagged = selected.filter((a) => a.categoryIds.length === 0)
+  const untaggedSeconds = untagged.reduce((sum, a) => sum + (a.duration ?? 0), 0)
+  const pct = (sec: number) => Math.round((sec / total) * 100)
+
+  return (
+    <section className="time-by-tag">
+      <h2 className="ov-h2">Selected Time by Tag</h2>
+      <ul>
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className={`tag small${r.category ? ' category' : ''}`}>{r.name}</span>
+            <div className="meter"><div style={{ width: `${pct(r.seconds)}%` }} /></div>
+            <span className="tbt-num">{minutes(r.seconds)} min</span>
+            <span className="muted">{pct(r.seconds)}% · {r.acts} {r.acts === 1 ? 'Act' : 'Acts'}</span>
+          </li>
+        ))}
+        {categoryIds.length > 0 && untagged.length > 0 && (
+          <li>
+            <span className="muted">No Category</span>
+            <div className="meter"><div style={{ width: `${pct(untaggedSeconds)}%` }} /></div>
+            <span className="tbt-num">{minutes(untaggedSeconds)} min</span>
+            <span className="muted">{pct(untaggedSeconds)}% · {untagged.length} {untagged.length === 1 ? 'Act' : 'Acts'}</span>
+          </li>
+        )}
+      </ul>
+      {noLength > 0 && (
+        <p className="muted">{noLength} selected {noLength === 1 ? 'act has' : 'acts have'} no length yet and {noLength === 1 ? 'isn’t' : 'aren’t'} counted.</p>
+      )}
+    </section>
   )
 }
 

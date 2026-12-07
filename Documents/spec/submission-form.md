@@ -19,6 +19,18 @@ Managers add these in settings (**Form Fields**). Examples: the talent show's "S
 - Answers are stored in `submission_answers`, one row per submission and field, in the value column that matches the type (`value_text`, `value_number`, `value_bool`, `value_date`, or `value_options` for multiple choice: the picks, in option order). The database checks the value matches the field's type and project, that a choice answer is one of the options, and that multiple-choice picks are all options with none repeated. Reviewers see the picks as a comma-separated list.
 - Blank optional answers are not stored.
 
+### Category field (options are tags)
+A single or multiple choice field can be a **category field** (`is_category`): every option is a tag from the project's pool (see `review-workflow.md`).
+- At most **one visible category field** per project. `is_category` is set when the field is added and never changes.
+- The manager picks each option from existing tags or types a new one; saving creates any missing tag. Options are tag names, so they follow tag rules (up to 40 characters; names ignore case). Tags can't be renamed, so an option's label never drifts from its tag.
+- **"Other"** is added as an option by default (reusing an existing "Other" tag) and can be removed.
+- On submit, each picked option's tag goes on the submission as a **category tag** (no reviewer, `category = true`).
+- An act submitted with no category answer (field skipped, or submitted before the field existed) gets the **Other** tag if the visible category field offers Other; otherwise it has no category tag and goes to the **Untagged** review group.
+- A tag used as an option can't be deleted while the field exists.
+
+### Hiding options
+Once a choice field has answers, an option can't be removed, but it can be **hidden** (`hidden_options`): it leaves the form, new submissions can't pick it, and old answers keep it.
+
 ### Protecting submitted data
 Submissions are final, so field definitions are limited once answers exist:
 - A field's **type** can never change. To use a different type, add a new field.

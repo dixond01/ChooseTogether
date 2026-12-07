@@ -5,6 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import Player, { type Media } from '../components/Player'
 import History, { type LogRow } from '../components/History'
 import ReviewerDialog from '../components/ReviewerDialog'
+import CategoryTags from '../components/CategoryTags'
 import {
   formatDuration, isFinal, loadAccess, loadMyAssignments, loadQueue, loadReviewerChanges, one, STATUS_LABELS, VOTE_CHOICES, VOTE_LABELS,
   type Access, type Status, type VoteChoice,
@@ -22,7 +23,7 @@ type Submission = {
 }
 type Vote = { choice: VoteChoice; score: number | null; notes: string | null; discarded_at: string | null }
 type AssignmentRow = { id: string; member_id: string; email: string; left: boolean; vote: Vote | null }
-type SubTag = { tag_id: string; member_id: string }
+type SubTag = { tag_id: string; member_id: string | null; category: boolean }
 
 // Queue mode: /review/queue sends the reviewer to their next unvoted submission.
 export function ReviewQueue() {
@@ -51,6 +52,11 @@ type DetailData = {
   assignments: AssignmentRow[]
   tags: { id: string; name: string }[]
   subTags: SubTag[]
+  // The project's category tags (managers only add or remove these).
+  categoryIds: string[]
+  // Review groups (empty without groups) and each assignment's groups.
+  groups: { id: string; name: string }[]
+  assignmentGroups: Record<string, string[]>
   // Next unvoted assignment (for Save and Next).
   nextId: string | null
   // Neighbors in the reviewer's assignment order, and where this one sits.
@@ -62,7 +68,7 @@ type DetailData = {
 async function fetchDetail(
   projectId: string, submissionId: string,
 ): Promise<DetailData | { error: string }> {
-  const [access, s, p, a, t, st, lg, swaps] = await Promise.all([
+  const [access, s, p, a, t, st, lg, swaps, cats, grs] = await Promise.all([
     loadAccess(projectId),
     supabase
       .from('submissions')
@@ -80,13 +86,15 @@ async function fetchDetail(
       .select('id, member_id, member:project_members!assignments_member_id_fkey(email, revoked_at), votes(choice, score, notes, discarded_at)')
       .eq('submission_id', submissionId),
     supabase.from('tags').select('id, name').eq('project_id', projectId).order('name'),
-    supabase.from('submission_tags').select('tag_id, member_id').eq('submission_id', submissionId).is('discarded_at', null),
+    supabase.from('submission_tags').select('tag_id, member_id, category').eq('submission_id', submissionId).is('discarded_at', null),
     supabase
       .from('decision_log')
       .select('id, from_status, to_status, reason, created_at, changer:project_members!decision_log_changed_by_fkey(email)')
       .eq('submission_id', submissionId)
       .order('created_at', { ascending: false }),
     loadReviewerChanges(submissionId),
+    supabase.rpc('category_tag_ids', { p_project_id: projectId }),
+    supabase.from('review_groups').select('id, name, untagged').eq('project_id', projectId),
   ])
   if (s.error || !s.data) return { error: s.error?.message ?? 'Submission not found, or you no longer have access.' }
   const d = s.data
@@ -137,11 +145,23 @@ async function fetchDetail(
     })),
     tags: t.data ?? [],
     subTags: st.data ?? [],
+    categoryIds: (cats.data ?? []) as unknown as string[],
+    groups: (grs.data ?? []).sort((x, y) => Number(x.untagged) - Number(y.untagged) || x.name.localeCompare(y.name)),
+    assignmentGroups: await loadAssignmentGroups((a.data ?? []).map((x) => x.id)),
     nextId: open.find((x) => x.id !== submissionId)?.id ?? null,
     prevId: at > 0 ? order[at - 1].id : null,
     skipId: at >= 0 && at < order.length - 1 ? order[at + 1].id : null,
     position: at >= 0 ? { index: at + 1, total: order.length } : null,
   }
+}
+
+// Which review groups each assignment counts for.
+async function loadAssignmentGroups(ids: string[]): Promise<Record<string, string[]>> {
+  if (ids.length === 0) return {}
+  const { data } = await supabase.from('assignment_groups').select('assignment_id, group_id').in('assignment_id', ids)
+  const out: Record<string, string[]> = {}
+  for (const r of data ?? []) (out[r.assignment_id] ??= []).push(r.group_id)
+  return out
 }
 
 // Keyed by submission, so moving to the next one starts from a clean page.
@@ -189,7 +209,7 @@ function ReviewDetail() {
         return
       }
       setData(r)
-      setMyTags(r.subTags.filter((x) => x.member_id === r.access.memberId).map((x) => x.tag_id))
+      setMyTags(r.subTags.filter((x) => !x.category && x.member_id === r.access.memberId).map((x) => x.tag_id))
     })
     return () => {
       live = false
@@ -221,11 +241,16 @@ function ReviewDetail() {
   const voted = (x: AssignmentRow) => !!x.vote && !x.vote.discarded_at
   const reviewers = [...assignments].sort((x, y) => x.email.localeCompare(y.email))
   const counting = reviewers.filter((x) => !x.left || voted(x)).length
-  const combinedTagIds = [...new Set(data.subTags.map((x) => x.tag_id))]
-  const myTagIds = data.subTags.filter((x) => x.member_id === access.memberId).map((x) => x.tag_id)
+  const categoryTagIds = [...new Set(data.subTags.filter((x) => x.category).map((x) => x.tag_id))]
+  const reviewTags = data.subTags.filter((x) => !x.category)
+  const combinedTagIds = [...new Set(reviewTags.map((x) => x.tag_id))].filter((id) => !categoryTagIds.includes(id))
+  const myTagIds = reviewTags.filter((x) => x.member_id === access.memberId).map((x) => x.tag_id)
   const otherTagIds = [...new Set(
-    data.subTags.filter((x) => x.member_id !== access.memberId).map((x) => x.tag_id),
-  )].filter((id) => !myTagIds.includes(id))
+    reviewTags.filter((x) => x.member_id !== access.memberId).map((x) => x.tag_id),
+  )].filter((id) => !myTagIds.includes(id) && !categoryTagIds.includes(id))
+  const groupMode = data.groups.length > 0
+  const groupNames = (assignmentId: string) =>
+    (data.assignmentGroups[assignmentId] ?? []).map((g) => data.groups.find((x) => x.id === g)?.name).filter(Boolean).join(', ')
   const nextUrl = nextId ? `/projects/${projectId}/review/${nextId}?queue=1` : null
   const stepUrl = (id: string) => `/projects/${projectId}/review/${id}${inQueue ? '?queue=1' : ''}`
   // Link clicks: with unsaved changes, ask before leaving.
@@ -275,12 +300,27 @@ function ReviewDetail() {
             ))}
           </dl>
 
+          {(data.categoryIds.length > 0 || categoryTagIds.length > 0) && (
+            <section className="detail-tags">
+              <h2 className="subhead">Categories</h2>
+              <CategoryTags
+                submissionId={sub.id}
+                tags={tags}
+                categoryIds={data.categoryIds}
+                current={categoryTagIds}
+                canEdit={access.isManager}
+                onSaved={() => setVersion((v) => v + 1)}
+              />
+            </section>
+          )}
+
           <section className="detail-tags">
             <h2 className="subhead">Tags</h2>
             {canTag ? (
               <TagEditor
                 projectId={projectId}
                 tags={tags}
+                categoryIds={data.categoryIds}
                 myTags={myTags}
                 setMyTags={setMyTags}
                 otherTagIds={otherTagIds}
@@ -314,13 +354,21 @@ function ReviewDetail() {
           {access.isManager && changing && !isFinal(sub.status) && (
             <section className="change-reviewers">
               <h2 className="subhead">
-                Reviewers <span className={`reviewer-count${counting < data.wanted ? ' short' : ''}`}>{counting} of {data.wanted}</span>
+                Reviewers{' '}
+                {groupMode ? (
+                  <span className="reviewer-count">{counting}</span>
+                ) : (
+                  <span className={`reviewer-count${counting < data.wanted ? ' short' : ''}`}>{counting} of {data.wanted}</span>
+                )}
               </h2>
               {reviewers.length > 0 && (
                 <ul>
                   {reviewers.map((x) => (
                     <li key={x.id}>
-                      <span className="vote-who">{x.email}</span>
+                      <span className="vote-who">
+                        {x.email}
+                        {groupMode && groupNames(x.id) && <span className="muted"> · {groupNames(x.id)}</span>}
+                      </span>
                       <span className="muted">{voted(x) ? 'Voted' : x.left ? 'Left the Team' : 'Not Voted'}</span>
                       <button type="button" className="textbtn" onClick={() => setDialog({ replacing: x })}>Swap</button>
                     </li>
@@ -646,6 +694,8 @@ function ReviewForm({
 type TagEditorProps = {
   projectId: string
   tags: { id: string; name: string }[]
+  // Category tags: only managers set these, under Categories.
+  categoryIds: string[]
   myTags: string[]
   setMyTags: (f: (cur: string[]) => string[]) => void
   otherTagIds: string[]
@@ -654,13 +704,13 @@ type TagEditorProps = {
 
 // Your tags (a draft, saved with the vote) and other reviewers' tags. New
 // tags go into the project's shared pool right away; managers can delete them.
-function TagEditor({ projectId, tags, myTags, setMyTags, otherTagIds, onTagCreated }: TagEditorProps) {
+function TagEditor({ projectId, tags, categoryIds, myTags, setMyTags, otherTagIds, onTagCreated }: TagEditorProps) {
   const [newTag, setNewTag] = useState('')
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? ''
   // A tag is on the submission once: tags another reviewer added can't be added again.
-  const available = tags.filter((t) => !myTags.includes(t.id) && !otherTagIds.includes(t.id))
+  const available = tags.filter((t) => !myTags.includes(t.id) && !otherTagIds.includes(t.id) && !categoryIds.includes(t.id))
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -672,6 +722,10 @@ function TagEditor({ projectId, tags, myTags, setMyTags, otherTagIds, onTagCreat
     setAdding(false)
     if (error || !id) {
       setError(error?.message ?? 'The tag couldn’t be added.')
+      return
+    }
+    if (categoryIds.includes(id)) {
+      setError(`"${name}" is a category, so only managers can set it.`)
       return
     }
     // add_tag returns the existing tag when the name is already in the pool.

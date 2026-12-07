@@ -104,6 +104,8 @@ export async function loadReviewerChanges(submissionId: string): Promise<LogRow[
       x.kind === 'swap' ? `Swapped ${oldEmail} for ${newEmail}`
         : x.kind === 'add' ? `Added ${newEmail}`
         : x.new ? `${oldEmail} stopped reviewing; ${newEmail} took over`
+        // Set by review groups (sync_review_groups) when an act changes groups.
+        : x.reason === "Not in this act's review groups" ? `${oldEmail} was taken off`
         : `${oldEmail} stopped reviewing; no one was free to take over`,
     ]
     if (x.vote_choice) {
